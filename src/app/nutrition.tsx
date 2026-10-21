@@ -469,15 +469,15 @@ export default function NutritionScreen() {
   const [scanError, setScanError] = useState('');
   const [scanNotes, setScanNotes] = useState('');
   const [scanMeal, setScanMeal] = useState<Meal>('Lunch');
-  const [scanProvider, setScanProvider] = useState<'gemini' | 'openai'>('gemini');
+  const [scanProvider, setScanProvider] = useState<'gemini' | 'groq'>('gemini');
 
   useEffect(() => {
     AsyncStorage.getItem('@fittrack_ai_food_scan_provider_v1')
-      .then((saved) => { if (saved === 'gemini' || saved === 'openai') setScanProvider(saved); })
+      .then((saved) => { if (saved === 'gemini' || saved === 'groq') setScanProvider(saved); })
       .catch((error) => console.error('Could not load food scanner provider:', error));
   }, []);
 
-  async function chooseScanProvider(provider: 'gemini' | 'openai') {
+  async function chooseScanProvider(provider: 'gemini' | 'groq') {
     setScanProvider(provider);
     try { await AsyncStorage.setItem('@fittrack_ai_food_scan_provider_v1', provider); }
     catch (error) { console.error('Could not save food scanner provider:', error); }
@@ -1593,9 +1593,9 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
           <Text style={styles.fieldLabel}>Food scanner provider</Text>
           <View style={styles.scanButtonRow}>
             <Pressable accessibilityRole="button" accessibilityState={{ selected: scanProvider === 'gemini' }} style={[styles.scanButton, scanProvider === 'gemini' && styles.scanProviderActive]} onPress={() => void chooseScanProvider('gemini')} disabled={scanLoading}><Text style={styles.scanButtonText}>{scanProvider === 'gemini' ? '✓ Gemini selected' : 'Use Gemini'}</Text></Pressable>
-            <Pressable accessibilityRole="button" accessibilityState={{ selected: scanProvider === 'openai' }} style={[styles.scanButton, scanProvider === 'openai' && styles.scanProviderActive]} onPress={() => void chooseScanProvider('openai')} disabled={scanLoading}><Text style={styles.scanButtonText}>{scanProvider === 'openai' ? '✓ OpenAI selected' : 'Use OpenAI'}</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: scanProvider === 'groq' }} style={[styles.scanButton, scanProvider === 'groq' && styles.scanProviderActive]} onPress={() => void chooseScanProvider('groq')} disabled={scanLoading}><Text style={styles.scanButtonText}>{scanProvider === 'groq' ? '✓ Groq selected' : 'Use Groq'}</Text></Pressable>
           </View>
-          <Text style={styles.description}>Selected: {scanProvider === 'gemini' ? 'Google Gemini' : 'OpenAI'}. Usage limits and charges depend on your provider account.</Text>
+          <Text style={styles.description}>Selected: {scanProvider === 'gemini' ? 'Google Gemini' : 'Groq'}. Usage limits and charges depend on your provider account.</Text>
           <Text style={styles.description}>Take a photo or choose a food photo. Review estimated nutrition before logging it.</Text>
           <View style={styles.scanButtonRow}>
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('camera')} disabled={scanLoading}><Text style={styles.scanButtonText}>Take Photo</Text></Pressable>

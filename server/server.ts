@@ -7,7 +7,7 @@ import rateLimit from "express-rate-limit";
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
 const geminiApiKey = process.env.GEMINI_API_KEY;
-const openaiApiKey = process.env.OPENAI_API_KEY;
+const groqApiKey = process.env.GROQ_API_KEY;
 const ai = geminiApiKey ? new GoogleGenAI({ apiKey: geminiApiKey }) : null;
 
 app.use(cors());
@@ -191,19 +191,19 @@ app.post("/api/analyze-food", async (req, res) => {
     const { imageBase64, mimeType, provider = "gemini" } = req.body as {
       imageBase64?: string;
       mimeType?: string;
-      provider?: "gemini" | "openai";
+      provider?: "gemini" | "groq";
     };
 
-    if (provider !== "gemini" && provider !== "openai") {
-      res.status(400).json({ success: false, error: "Choose Gemini or OpenAI." });
+    if (provider !== "gemini" && provider !== "groq") {
+      res.status(400).json({ success: false, error: "Choose Gemini or Groq." });
       return;
     }
     if (provider === "gemini" && !ai) {
       res.status(503).json({ success: false, error: "Gemini is not configured on the server." });
       return;
     }
-    if (provider === "openai" && !openaiApiKey) {
-      res.status(503).json({ success: false, error: "OpenAI is not configured. Add OPENAI_API_KEY to the server environment." });
+    if (provider === "groq" && !groqApiKey) {
+      res.status(503).json({ success: false, error: "Groq is not configured. Add GROQ_API_KEY to the server environment." });
       return;
     }
 
@@ -369,47 +369,43 @@ IMPORTANT:
       });
       responseText = response.text ?? "";
     } else {
-      const openaiResponse = await fetch("https://api.openai.com/v1/responses", {
+      // Groq's OpenAI-compatible Chat Completions API supports vision models.
+      const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: {
-          Authorization: `Bearer ${openaiApiKey}`,
+          Authorization: `Bearer ${groqApiKey}`,
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
-          model: process.env.OPENAI_FOOD_MODEL || "gpt-4.1-mini",
-          input: [{
+          model: process.env.GROQ_FOOD_MODEL || "qwen/qwen3.6-27b",
+          messages: [{
             role: "user",
             content: [
-              { type: "input_text", text: prompt },
-              { type: "input_image", image_url: `data:${mimeType};base64,${imageBuffer.toString("base64")}` },
+              { type: "text", text: prompt },
+              { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBuffer.toString("base64")}` } },
             ],
           }],
-          text: { format: { type: "json_object" } },
+          response_format: { type: "json_object" },
           temperature: 0.2,
         }),
       });
-      const openaiData = await openaiResponse.json() as {
+      const groqData = await groqResponse.json() as {
         error?: { message?: string };
-        output_text?: string;
-        output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
+        choices?: Array<{ message?: { content?: string | null } }>;
       };
-      if (!openaiResponse.ok) {
-        console.error("OpenAI food analysis request failed:", openaiResponse.status, openaiData.error?.message);
-        res.status(openaiResponse.status >= 400 && openaiResponse.status < 500 ? openaiResponse.status : 502).json({
+      if (!groqResponse.ok) {
+        console.error("Groq food analysis request failed:", groqResponse.status, groqData.error?.message);
+        res.status(groqResponse.status >= 400 && groqResponse.status < 500 ? groqResponse.status : 502).json({
           success: false,
-          error: openaiData.error?.message || `OpenAI food analysis failed (HTTP ${openaiResponse.status}).`,
+          error: groqData.error?.message || `Groq food analysis failed (HTTP ${groqResponse.status}).`,
         });
         return;
       }
-      responseText = openaiData.output_text || (openaiData.output || [])
-        .flatMap((item) => item.content || [])
-        .filter((part) => part.type === "output_text" && typeof part.text === "string")
-        .map((part) => part.text)
-        .join("");
+      responseText = groqData.choices?.[0]?.message?.content || "";
     }
 
     if (!responseText) {
-      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "OpenAI"} returned an empty response.` });
+      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "Groq"} returned an empty response.` });
       return;
     }
 
@@ -418,7 +414,7 @@ IMPORTANT:
       parsedResponse = JSON.parse(responseText);
     } catch {
       console.error(`${provider} returned invalid JSON.`);
-      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "OpenAI"} returned an invalid response. Please retry.` });
+      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "Groq"} returned an invalid response. Please retry.` });
       return;
     }
 
