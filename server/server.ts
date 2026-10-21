@@ -188,24 +188,10 @@ app.get("/", (_req, res) => {
 // Analyze a food photograph.
 app.post("/api/analyze-food", async (req, res) => {
   try {
-    const { imageBase64, mimeType, provider = "gemini" } = req.body as {
+    const { imageBase64, mimeType } = req.body as {
       imageBase64?: string;
       mimeType?: string;
-      provider?: "gemini" | "groq";
     };
-
-    if (provider !== "gemini" && provider !== "groq") {
-      res.status(400).json({ success: false, error: "Choose Gemini or Groq." });
-      return;
-    }
-    if (provider === "gemini" && !ai) {
-      res.status(503).json({ success: false, error: "Gemini is not configured on the server." });
-      return;
-    }
-    if (provider === "groq" && !groqApiKey) {
-      res.status(503).json({ success: false, error: "Groq is not configured. Add GROQ_API_KEY to the server environment." });
-      return;
-    }
 
     if (
       typeof imageBase64 !== "string" ||
@@ -356,71 +342,127 @@ IMPORTANT:
 - Do not provide medical advice.
 `;
 
-    let responseText = "";
+    let providerUsed: "gemini" | "groq" = "gemini";
+    let result: FoodAnalysis | null = null;
+    let geminiFailure: unknown = null;
 
-    if (provider === "gemini") {
-      const response = await ai!.models.generateContent({
-        model: "gemini-3.8-flash",
-        contents: [
-          { inlineData: { mimeType, data: imageBuffer.toString("base64") } },
-          { text: prompt },
-        ],
-        config: { responseMimeType: "application/json", temperature: 0.2 },
-      });
-      responseText = response.text ?? "";
+    // Primary: Gemini. Any request, empty-response, JSON, or normalization
+    // failure triggers the Groq fallback for this request.
+    if (ai) {
+      try {
+        const geminiResponse = await ai.models.generateContent({
+          model: "gemini-3.8-flash",
+          contents: [
+            { inlineData: { mimeType, data: imageBuffer.toString("base64") } },
+            { text: prompt },
+          ],
+          config: {
+            responseMimeType: "application/json",
+            temperature: 0.2,
+          },
+        });
+
+        const responseText = geminiResponse.text?.trim();
+        if (!responseText) {
+          throw new Error("Gemini returned an empty response.");
+        }
+
+        result = normalizeFoodAnalysis(JSON.parse(responseText) as unknown);
+        console.log("Food analysis completed using Gemini.");
+      } catch (error) {
+        geminiFailure = error;
+        providerUsed = "groq";
+        console.error(
+          "Gemini failed; automatically trying Groq:",
+          error instanceof Error ? error.message : error
+        );
+      }
     } else {
-      // Groq's OpenAI-compatible Chat Completions API supports vision models.
-      const groqResponse = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${groqApiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: process.env.GROQ_FOOD_MODEL || "qwen/qwen3.8-27b",
-          messages: [{
-            role: "user",
-            content: [
-              { type: "text", text: prompt },
-              { type: "image_url", image_url: { url: `data:${mimeType};base64,${imageBuffer.toString("base64")}` } },
-            ],
-          }],
-          response_format: { type: "json_object" },
-          temperature: 0.2,
-        }),
-      });
-      const groqData = await groqResponse.json() as {
-        error?: { message?: string };
-        choices?: Array<{ message?: { content?: string | null } }>;
-      };
-      if (!groqResponse.ok) {
-        console.error("Groq food analysis request failed:", groqResponse.status, groqData.error?.message);
-        res.status(groqResponse.status >= 400 && groqResponse.status < 500 ? groqResponse.status : 502).json({
+      providerUsed = "groq";
+      console.warn("GEMINI_API_KEY is missing; trying Groq.");
+    }
+
+    if (providerUsed === "groq") {
+      if (!groqApiKey) {
+        res.status(503).json({
           success: false,
-          error: groqData.error?.message || `Groq food analysis failed (HTTP ${groqResponse.status}).`,
+          error: geminiFailure
+            ? "Gemini failed and Groq is not configured. Check GEMINI_API_KEY and GROQ_API_KEY in Render."
+            : "Gemini is not configured and Groq is unavailable. Add both API keys in Render.",
         });
         return;
       }
-      responseText = groqData.choices?.[0]?.message?.content || "";
+
+      try {
+        const groqResponse = await fetch(
+          "https://api.groq.com/openai/v1/chat/completions",
+          {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${groqApiKey}`,
+              "Content-Type": "application/json",
+            },
+            body: JSON.stringify({
+              model: process.env.GROQ_FOOD_MODEL || "qwen/qwen3.8-27b",
+              messages: [{
+                role: "user",
+                content: [
+                  { type: "text", text: prompt },
+                  {
+                    type: "image_url",
+                    image_url: {
+                      url: `data:${mimeType};base64,${imageBuffer.toString("base64")}`,
+                    },
+                  },
+                ],
+              }],
+              response_format: { type: "json_object" },
+              temperature: 0.2,
+            }),
+          }
+        );
+
+        const groqData = await groqResponse.json() as {
+          error?: { message?: string };
+          choices?: Array<{ message?: { content?: string | null } }>;
+        };
+
+        if (!groqResponse.ok) {
+          throw new Error(
+            groqData.error?.message || `Groq returned HTTP ${groqResponse.status}.`
+          );
+        }
+
+        const responseText = groqData.choices?.[0]?.message?.content?.trim();
+        if (!responseText) {
+          throw new Error("Groq returned an empty response.");
+        }
+
+        result = normalizeFoodAnalysis(JSON.parse(responseText) as unknown);
+        console.log("Food analysis completed using Groq fallback.");
+      } catch (error) {
+        console.error(
+          "Groq fallback failed:",
+          error instanceof Error ? error.message : error
+        );
+        res.status(502).json({
+          success: false,
+          error: `Food analysis failed. Gemini ${geminiFailure ? "was unavailable and " : "is unavailable; "}Groq also failed: ${error instanceof Error ? error.message : "Unknown error"}`,
+        });
+        return;
+      }
     }
 
-    if (!responseText) {
-      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "Groq"} returned an empty response.` });
+    if (!result) {
+      res.status(502).json({
+        success: false,
+        error: "Neither Gemini nor Groq returned a usable food analysis.",
+      });
       return;
     }
 
-    let parsedResponse: unknown;
-    try {
-      parsedResponse = JSON.parse(responseText);
-    } catch {
-      console.error(`${provider} returned invalid JSON.`);
-      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "Groq"} returned an invalid response. Please retry.` });
-      return;
-    }
-
-    const result = normalizeFoodAnalysis(parsedResponse);
-    console.log(`Food analysis completed using ${provider}. Food items: ${result.foods.length}`);
-    res.json({ success: true, provider, result });
+    console.log(`Food analysis completed using ${providerUsed}. Food items: ${result.foods.length}`);
+    res.json({ success: true, provider: providerUsed, result });
   } catch (error) {
     console.error(
       "Food analysis failed:",
