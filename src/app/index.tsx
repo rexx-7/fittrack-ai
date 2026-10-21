@@ -46,6 +46,7 @@ type WeightEntry = {
 
 type UserProfile = {
   name?: string;
+  currentWeight?: string;
   targetWeight?: string;
   calories?: string;
   protein?: string;
@@ -234,6 +235,9 @@ export default function HomeScreen() {
                 fats: readTarget(parsedProfile.fats, DEFAULT_TARGETS.fats),
               });
               setTargetWeight(readTarget(parsedProfile.targetWeight, 70));
+              // Keep the profile's current weight as the fallback when no
+              // weight has been logged on the Progress screen yet.
+              setCurrentWeight(readTarget(parsedProfile.currentWeight, 57));
               setProfileName(
                 typeof parsedProfile.name === 'string'
                   ? parsedProfile.name.trim()
@@ -243,6 +247,7 @@ export default function HomeScreen() {
               setTargets(DEFAULT_TARGETS);
               setTargetWeight(70);
               setProfileName('');
+              setCurrentWeight(57);
             }
           } catch (error) {
             console.warn('Could not load profile targets:', error);
@@ -314,11 +319,32 @@ export default function HomeScreen() {
 
               setCurrentWeight(getLatestWeight(parsedWeights));
             } else {
-              setCurrentWeight(57);
+              // No Progress history yet: use the current weight from Profile.
+              let profileWeight = 57;
+              try {
+                if (savedProfile) {
+                  const parsedProfile = JSON.parse(savedProfile) as UserProfile;
+                  const value = Number(parsedProfile.currentWeight);
+                  if (Number.isFinite(value) && value > 0) profileWeight = value;
+                }
+              } catch {
+                // Keep the default if profile data is invalid.
+              }
+              setCurrentWeight(profileWeight);
             }
           } catch (error) {
             console.warn('Could not load weight history:', error);
-            setCurrentWeight(57);
+            let profileWeight = 57;
+            try {
+              if (savedProfile) {
+                const parsedProfile = JSON.parse(savedProfile) as UserProfile;
+                const value = Number(parsedProfile.currentWeight);
+                if (Number.isFinite(value) && value > 0) profileWeight = value;
+              }
+            } catch {
+              // Keep the default if profile data is invalid.
+            }
+            setCurrentWeight(profileWeight);
           }
 
           setPlanLoaded(true);

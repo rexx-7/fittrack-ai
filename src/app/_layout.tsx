@@ -15,34 +15,34 @@ export default function TabLayout() {
           backgroundColor: '#0B0D12',
         },
         tabBarLabelStyle: {
-          fontSize: 11,
+          fontSize: 20,
           fontWeight: '600',
         },
       }}
     >
       <Tabs.Screen
         name="index"
-        options={{ title: 'Home', tabBarIcon: () => null }}
+        options={{ title: '🏠Home', tabBarIcon: () => null }}
       />
 
       <Tabs.Screen
         name="workout"
-        options={{ title: 'Workout', tabBarIcon: () => null }}
+        options={{ title: '🏋️‍♂️Workout', tabBarIcon: () => null }}
       />
 
       <Tabs.Screen
         name="nutrition"
-        options={{ title: 'Nutrition', tabBarIcon: () => null }}
+        options={{ title: '🥗Nutrition', tabBarIcon: () => null }}
       />
 
       <Tabs.Screen
         name="progress"
-        options={{ title: 'Progress', tabBarIcon: () => null }}
+        options={{ title: '📊Progress', tabBarIcon: () => null }}
       />
 
       <Tabs.Screen
         name="profile"
-        options={{ title: 'Profile', tabBarIcon: () => null }}
+        options={{ title: '👤Profile', tabBarIcon: () => null }}
       />
 
       {/* Keep these screens out of the bottom navigation */}

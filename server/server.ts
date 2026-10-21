@@ -6,15 +6,9 @@ import rateLimit from "express-rate-limit";
 
 const app = express();
 const PORT = Number(process.env.PORT) || 3000;
-const apiKey = process.env.GEMINI_API_KEY;
-
-if (!apiKey) {
-  throw new Error(
-    "GEMINI_API_KEY is missing. Add it to server/.env."
-  );
-}
-
-const ai = new GoogleGenAI({ apiKey });
+const geminiApiKey = process.env.GEMINI_API_KEY;
+const openaiApiKey = process.env.OPENAI_API_KEY;
+const ai = geminiApiKey ? new GoogleGenAI({ apiKey: geminiApiKey }) : null;
 
 app.use(cors());
 app.use(express.json({ limit: "8mb" }));
@@ -194,10 +188,24 @@ app.get("/", (_req, res) => {
 // Analyze a food photograph.
 app.post("/api/analyze-food", async (req, res) => {
   try {
-    const { imageBase64, mimeType } = req.body as {
+    const { imageBase64, mimeType, provider = "gemini" } = req.body as {
       imageBase64?: string;
       mimeType?: string;
+      provider?: "gemini" | "openai";
     };
+
+    if (provider !== "gemini" && provider !== "openai") {
+      res.status(400).json({ success: false, error: "Choose Gemini or OpenAI." });
+      return;
+    }
+    if (provider === "gemini" && !ai) {
+      res.status(503).json({ success: false, error: "Gemini is not configured on the server." });
+      return;
+    }
+    if (provider === "openai" && !openaiApiKey) {
+      res.status(503).json({ success: false, error: "OpenAI is not configured. Add OPENAI_API_KEY to the server environment." });
+      return;
+    }
 
     if (
       typeof imageBase64 !== "string" ||
@@ -348,74 +356,75 @@ IMPORTANT:
 - Do not provide medical advice.
 `;
 
-    const response = await ai.models.generateContent({
-      // Keep this model consistent with the model that
-      // successfully worked with your Gemini API key.
-      model: "gemini-3.8-flash",
-      contents: [
-        {
-          inlineData: {
-            mimeType,
-            data: imageBuffer.toString("base64"),
-          },
-        },
-        {
-          text: prompt,
-        },
-      ],
-      config: {
-        responseMimeType: "application/json",
-        temperature: 0.2,
-      },
-    });
+    let responseText = "";
 
-    const responseText = response.text;
-
-    // Diagnostic logging: inspect the model's actual response
-    // if the scanner does not recognize food.
-    console.log(
-      "Gemini raw food analysis response:",
-      responseText
-    );
+    if (provider === "gemini") {
+      const response = await ai!.models.generateContent({
+        model: "gemini-3.8-flash",
+        contents: [
+          { inlineData: { mimeType, data: imageBuffer.toString("base64") } },
+          { text: prompt },
+        ],
+        config: { responseMimeType: "application/json", temperature: 0.2 },
+      });
+      responseText = response.text ?? "";
+    } else {
+      const openaiResponse = await fetch("https://api.openai.com/v1/responses", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${openaiApiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: process.env.OPENAI_FOOD_MODEL || "gpt-4.1-mini",
+          input: [{
+            role: "user",
+            content: [
+              { type: "input_text", text: prompt },
+              { type: "input_image", image_url: `data:${mimeType};base64,${imageBuffer.toString("base64")}` },
+            ],
+          }],
+          text: { format: { type: "json_object" } },
+          temperature: 0.2,
+        }),
+      });
+      const openaiData = await openaiResponse.json() as {
+        error?: { message?: string };
+        output_text?: string;
+        output?: Array<{ content?: Array<{ type?: string; text?: string }> }>;
+      };
+      if (!openaiResponse.ok) {
+        console.error("OpenAI food analysis request failed:", openaiResponse.status, openaiData.error?.message);
+        res.status(openaiResponse.status >= 400 && openaiResponse.status < 500 ? openaiResponse.status : 502).json({
+          success: false,
+          error: openaiData.error?.message || `OpenAI food analysis failed (HTTP ${openaiResponse.status}).`,
+        });
+        return;
+      }
+      responseText = openaiData.output_text || (openaiData.output || [])
+        .flatMap((item) => item.content || [])
+        .filter((part) => part.type === "output_text" && typeof part.text === "string")
+        .map((part) => part.text)
+        .join("");
+    }
 
     if (!responseText) {
-      res.status(502).json({
-        success: false,
-        error: "The AI returned an empty response.",
-      });
+      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "OpenAI"} returned an empty response.` });
       return;
     }
 
     let parsedResponse: unknown;
-
     try {
       parsedResponse = JSON.parse(responseText);
     } catch {
-      console.error(
-        "Gemini returned invalid JSON:",
-        responseText
-      );
-
-      res.status(502).json({
-        success: false,
-        error: "The AI returned an invalid response. Please retry.",
-      });
+      console.error(`${provider} returned invalid JSON.`);
+      res.status(502).json({ success: false, error: `${provider === "gemini" ? "Gemini" : "OpenAI"} returned an invalid response. Please retry.` });
       return;
     }
 
     const result = normalizeFoodAnalysis(parsedResponse);
-
-    if (result.foods.length === 0) {
-      console.warn(
-        "Gemini did not identify any food.",
-        result.notes
-      );
-    }
-
-    res.json({
-      success: true,
-      result,
-    });
+    console.log(`Food analysis completed using ${provider}. Food items: ${result.foods.length}`);
+    res.json({ success: true, provider, result });
   } catch (error) {
     console.error(
       "Food analysis failed:",
@@ -424,7 +433,7 @@ IMPORTANT:
 
     res.status(500).json({
       success: false,
-      error: "Food analysis failed. Please try again.",
+      error: error instanceof Error ? error.message : "Food analysis failed. Please try again.",
     });
   }
 });

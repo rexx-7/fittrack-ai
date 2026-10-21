@@ -1,4 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useMemo, useState } from 'react';
@@ -468,36 +469,86 @@ export default function NutritionScreen() {
   const [scanError, setScanError] = useState('');
   const [scanNotes, setScanNotes] = useState('');
   const [scanMeal, setScanMeal] = useState<Meal>('Lunch');
+  const [scanProvider, setScanProvider] = useState<'gemini' | 'openai'>('gemini');
 
-  async function pickFoodImage(source: 'camera' | 'library') {
-    setScanError('');
+  useEffect(() => {
+    AsyncStorage.getItem('@fittrack_ai_food_scan_provider_v1')
+      .then((saved) => { if (saved === 'gemini' || saved === 'openai') setScanProvider(saved); })
+      .catch((error) => console.error('Could not load food scanner provider:', error));
+  }, []);
+
+  async function chooseScanProvider(provider: 'gemini' | 'openai') {
+    setScanProvider(provider);
+    try { await AsyncStorage.setItem('@fittrack_ai_food_scan_provider_v1', provider); }
+    catch (error) { console.error('Could not save food scanner provider:', error); }
+  }
+
+  
+async function pickFoodImage(source: 'camera' | 'library') {
+  setScanError('');
+
+  try {
     let result: ImagePicker.ImagePickerResult;
-    try {
-      if (source === 'camera') {
-        const permission = await ImagePicker.requestCameraPermissionsAsync();
-        if (!permission.granted) {
-          setScanError('Camera permission is required. You can choose a photo from your library instead.');
-          return;
-        }
-        result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 });
-      } else {
-        result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], base64: true, quality: 0.7 });
-      }
-      if (result.canceled || !result.assets?.[0]) return;
-      const asset = result.assets[0];
-      setScanImage(asset.uri);
-      setScannedFoods([]);
-      setScanNotes('');
-      if (!asset.base64) {
-        setScanError('Could not read the selected image. Please choose another photo.');
+
+    if (source === 'camera') {
+      const permission = await ImagePicker.requestCameraPermissionsAsync();
+
+      if (!permission.granted) {
+        setScanError(
+          'Camera permission is required. You can choose a photo from your library instead.'
+        );
         return;
       }
-      await analyzeFoodImage(asset.base64, asset.mimeType || 'image/jpeg');
-    } catch (error) {
-      console.error('Could not select food image:', error);
-      setScanError(error instanceof Error ? error.message : 'Could not open the selected image.');
+
+      result = await ImagePicker.launchCameraAsync({
+        mediaTypes: ['images'],
+        quality: 1,
+        base64: false,
+      });
+    } else {
+      result = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes: ['images'],
+        quality: 1,
+        base64: false,
+      });
     }
+
+    if (result.canceled || !result.assets?.[0]) return;
+
+    const asset = result.assets[0];
+
+    setScanImage(asset.uri);
+    setScannedFoods([]);
+    setScanNotes('');
+    setScanLoading(true);
+
+    // Convert the selected image to a smaller JPEG before uploading.
+    const compressed = await ImageManipulator.manipulateAsync(
+      asset.uri,
+      [{ resize: { width: 1280 } }],
+      {
+        compress: 0.65,
+        format: ImageManipulator.SaveFormat.JPEG,
+        base64: true,
+      }
+    );
+
+    if (!compressed.base64) {
+      throw new Error('Could not process this photo. Please select a JPEG image.');
+    }
+
+    await analyzeFoodImage(compressed.base64, 'image/jpeg');
+  } catch (error) {
+    console.error('Could not process food image:', error);
+    setScanError(
+      error instanceof Error
+        ? error.message
+        : 'Could not process this image. Try a JPEG photo.'
+    );
+  } finally {
+    setScanLoading(false);
   }
+}
 
   async function analyzeFoodImage(imageBase64: string, mimeType: string) {
     setScanLoading(true);
@@ -507,7 +558,7 @@ export default function NutritionScreen() {
       const response = await fetch(`${apiUrl}/api/analyze-food`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64, mimeType }),
+        body: JSON.stringify({ imageBase64, mimeType, provider: scanProvider }),
       });
       // Read the body exactly once; parsing this text avoids "body stream already read" errors.
       const responseText = await response.text();
@@ -1538,7 +1589,14 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
         {/* AI food scanner */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>📸 AI Food Scanner</Text>
-          <Text style={styles.description}>Take a photo or choose a food photo. AI will estimate the food items and nutrition. Check the estimates before logging them.</Text>
+          <Text style={styles.description}>Choose which AI analyzes your food photo. Your choice is saved on this device.</Text>
+          <Text style={styles.fieldLabel}>Food scanner provider</Text>
+          <View style={styles.scanButtonRow}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: scanProvider === 'gemini' }} style={[styles.scanButton, scanProvider === 'gemini' && styles.scanProviderActive]} onPress={() => void chooseScanProvider('gemini')} disabled={scanLoading}><Text style={styles.scanButtonText}>{scanProvider === 'gemini' ? '✓ Gemini selected' : 'Use Gemini'}</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: scanProvider === 'openai' }} style={[styles.scanButton, scanProvider === 'openai' && styles.scanProviderActive]} onPress={() => void chooseScanProvider('openai')} disabled={scanLoading}><Text style={styles.scanButtonText}>{scanProvider === 'openai' ? '✓ OpenAI selected' : 'Use OpenAI'}</Text></Pressable>
+          </View>
+          <Text style={styles.description}>Selected: {scanProvider === 'gemini' ? 'Google Gemini' : 'OpenAI'}. Usage limits and charges depend on your provider account.</Text>
+          <Text style={styles.description}>Take a photo or choose a food photo. Review estimated nutrition before logging it.</Text>
           <View style={styles.scanButtonRow}>
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('camera')} disabled={scanLoading}><Text style={styles.scanButtonText}>Take Photo</Text></Pressable>
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('library')} disabled={scanLoading}><Text style={styles.scanButtonText}>Choose Photo</Text></Pressable>
@@ -2096,6 +2154,7 @@ const styles = StyleSheet.create({
   scanPreview: { width: '100%', height: 220, marginTop: 14, borderRadius: 12, backgroundColor: '#171A22' },
   scanLoading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14 },
   scanError: { color: '#F87171', fontSize: 13, marginTop: 12, lineHeight: 19 },
+  scanProviderActive: { borderColor: '#A3E635', borderWidth: 1.5, backgroundColor: '#26351A' },
   scanSectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 16, marginBottom: 8 },
   scanMealRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 12 },
   scanMealOption: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 9, borderWidth: 1, borderColor: '#303440' },
