@@ -476,9 +476,13 @@ IMPORTANT:
   }
 });
 
-app.listen(PORT, "0.0.0.0", () => {
-  console.log(
-    `FitTrack AI backend running on port ${PORT}`
-  );
-  console.log(`Health check: http://localhost:${PORT}`);
-});
+// Export the Express app for Vercel Functions.
+export default app;
+
+// Keep the local development server working outside Vercel.
+if (process.env.VERCEL !== "1") {
+  app.listen(PORT, "0.0.0.0", () => {
+    console.log(`FitTrack AI backend running on port ${PORT}`);
+    console.log(`Health check: http://localhost:${PORT}`);
+  });
+}

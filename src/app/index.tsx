@@ -705,10 +705,10 @@ const styles = StyleSheet.create({
   },
 
   content: {
-    padding: 20,
-    paddingTop: 64,
-    paddingBottom: 40,
-  },
+  paddingHorizontal: 20,
+  paddingTop: 64,
+  paddingBottom: 110,
+},
 
   header: {
     flexDirection: 'row',
