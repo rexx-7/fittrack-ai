@@ -39,8 +39,8 @@ const HISTORY_STORAGE_KEY = '@fittrack_ai_workout_history_v1';
 type ExerciseMedia = { anatomy?: ImageSourcePropType; demo?: ImageSourcePropType };
 const EXERCISE_MEDIA: Record<string, ExerciseMedia> = {
   'Barbell Bench Press': {
-    anatomy: require('../../assets/exercises/barbell-bench-press.webp'),
-    demo: require('../../assets/exercises/barbell-bench-press.gif'),
+    anatomy: require('../../assets/exercises/barbell-bench-press-muscles.webp'),
+    demo: require('../../assets/exercises/barbell-bench-press-demo.gif'),
     // Uncomment after adding assets/exercises/barbell-bench-press.gif:
     // demo: require('../../assets/exercises/barbell-bench-press.gif'),
   },

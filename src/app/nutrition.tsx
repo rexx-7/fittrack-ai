@@ -78,7 +78,7 @@ type ScannedFood = {
   cholesterol?: number;
 };
 
-type FoodScanResponse = { foods?: ScannedFood[]; notes?: string; error?: string; provider?: 'gemini' | 'groq'; result?: { foods?: ScannedFood[]; notes?: string }; };
+type FoodScanResponse = { foods?: ScannedFood[]; notes?: string; error?: string };
 
 const STORAGE_KEY = '@fittrack_ai_food_entries_v1';
 
@@ -469,7 +469,19 @@ export default function NutritionScreen() {
   const [scanError, setScanError] = useState('');
   const [scanNotes, setScanNotes] = useState('');
   const [scanMeal, setScanMeal] = useState<Meal>('Lunch');
-  const [scanProviderUsed, setScanProviderUsed] = useState<'gemini' | 'groq' | null>(null);
+  const [scanProvider, setScanProvider] = useState<'gemini' | 'openai'>('gemini');
+
+  useEffect(() => {
+    AsyncStorage.getItem('@fittrack_ai_food_scan_provider_v1')
+      .then((saved) => { if (saved === 'gemini' || saved === 'openai') setScanProvider(saved); })
+      .catch((error) => console.error('Could not load food scanner provider:', error));
+  }, []);
+
+  async function chooseScanProvider(provider: 'gemini' | 'openai') {
+    setScanProvider(provider);
+    try { await AsyncStorage.setItem('@fittrack_ai_food_scan_provider_v1', provider); }
+    catch (error) { console.error('Could not save food scanner provider:', error); }
+  }
 
   
 async function pickFoodImage(source: 'camera' | 'library') {
@@ -508,7 +520,6 @@ async function pickFoodImage(source: 'camera' | 'library') {
     setScanImage(asset.uri);
     setScannedFoods([]);
     setScanNotes('');
-    setScanProviderUsed(null);
     setScanLoading(true);
 
     // Convert the selected image to a smaller JPEG before uploading.
@@ -543,29 +554,40 @@ async function pickFoodImage(source: 'camera' | 'library') {
     setScanLoading(true);
     setScanError('');
     try {
-      const apiUrl = (process.env.EXPO_PUBLIC_FITTRACK_API_URL || 'http://localhost:3000').replace(/\/$/, '');
-      const response = await fetch(`${apiUrl}/api/analyze-food`, {
+      // Use the deployed backend when no EXPO_PUBLIC_FITTRACK_API_URL is baked into the app.
+      // The default must not be localhost because localhost on an Android phone is the phone itself.
+      const configuredApiUrl = process.env.EXPO_PUBLIC_FITTRACK_API_URL;
+      const apiUrl = (configuredApiUrl || 'https://fittrack-ai-backend-ten.vercel.app').replace(/\/+$/, '');
+      const requestUrl = `${apiUrl}/api/analyze-food`;
+
+      console.log('[Food Scanner] API base URL:', apiUrl);
+      console.log('[Food Scanner] Request URL:', requestUrl);
+
+      const response = await fetch(requestUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64, mimeType }),
+        body: JSON.stringify({ imageBase64, mimeType, provider: scanProvider }),
       });
-      // Read the body exactly once; parsing this text avoids "body stream already read" errors.
+
+      // Read the response body only once so we can log and parse the same text.
       const responseText = await response.text();
+      console.log('[Food Scanner] HTTP status:', response.status);
+      console.log('[Food Scanner] Response URL:', response.url);
+      console.log('[Food Scanner] Response body:', responseText.slice(0, 1200));
+
       let data: FoodScanResponse;
       try {
         data = responseText ? JSON.parse(responseText) as FoodScanResponse : {};
       } catch {
-        throw new Error(`Food API returned an invalid response (HTTP ${response.status}).`);
+        throw new Error(
+          `Food API returned an invalid response (HTTP ${response.status}). Request: ${requestUrl}. Response: ${responseText.slice(0, 250) || '(empty)'}`
+        );
       }
       if (!response.ok) {
-        console.error('Food API error:', response.status, data);
-        throw new Error(data.error || `Food analysis failed (HTTP ${response.status}).`);
+        console.error('Food API error:', response.status, data, 'URL:', requestUrl);
+        throw new Error(data.error || `Food analysis failed (HTTP ${response.status}) at ${requestUrl}.`);
       }
       const analysis = (data as any).result ?? data;
-      const actualProvider = (data as any).provider;
-      if (actualProvider === 'gemini' || actualProvider === 'groq') {
-        setScanProviderUsed(actualProvider);
-      }
 
 if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
   setScanNotes(
@@ -1582,9 +1604,14 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
         {/* AI food scanner */}
         <View style={styles.card}>
           <Text style={styles.cardTitle}>📸 AI Food Scanner</Text>
-          <Text style={styles.description}>Google Gemini is the primary food scanner. Groq is used automatically if Gemini fails.</Text>
+          <Text style={styles.description}>Choose which AI analyzes your food photo. Your choice is saved on this device.</Text>
+          <Text style={styles.fieldLabel}>Food scanner provider</Text>
+          <View style={styles.scanButtonRow}>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: scanProvider === 'gemini' }} style={[styles.scanButton, scanProvider === 'gemini' && styles.scanProviderActive]} onPress={() => void chooseScanProvider('gemini')} disabled={scanLoading}><Text style={styles.scanButtonText}>{scanProvider === 'gemini' ? '✓ Gemini selected' : 'Use Gemini'}</Text></Pressable>
+            <Pressable accessibilityRole="button" accessibilityState={{ selected: scanProvider === 'openai' }} style={[styles.scanButton, scanProvider === 'openai' && styles.scanProviderActive]} onPress={() => void chooseScanProvider('openai')} disabled={scanLoading}><Text style={styles.scanButtonText}>{scanProvider === 'openai' ? '✓ OpenAI selected' : 'Use OpenAI'}</Text></Pressable>
+          </View>
+          <Text style={styles.description}>Selected: {scanProvider === 'gemini' ? 'Google Gemini' : 'OpenAI'}. Usage limits and charges depend on your provider account.</Text>
           <Text style={styles.description}>Take a photo or choose a food photo. Review estimated nutrition before logging it.</Text>
-          {!!scanProviderUsed && <Text style={styles.providerStatus}>Analyzed by: {scanProviderUsed === 'gemini' ? 'Google Gemini' : 'Groq (automatic fallback)'}</Text>}
           <View style={styles.scanButtonRow}>
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('camera')} disabled={scanLoading}><Text style={styles.scanButtonText}>Take Photo</Text></Pressable>
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('library')} disabled={scanLoading}><Text style={styles.scanButtonText}>Choose Photo</Text></Pressable>
@@ -2142,7 +2169,7 @@ const styles = StyleSheet.create({
   scanPreview: { width: '100%', height: 220, marginTop: 14, borderRadius: 12, backgroundColor: '#171A22' },
   scanLoading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14 },
   scanError: { color: '#F87171', fontSize: 13, marginTop: 12, lineHeight: 19 },
-  providerStatus: { color: '#A3E635', fontSize: 13, fontWeight: '800', marginTop: 10 },
+  scanProviderActive: { borderColor: '#A3E635', borderWidth: 1.5, backgroundColor: '#26351A' },
   scanSectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 16, marginBottom: 8 },
   scanMealRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 12 },
   scanMealOption: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 9, borderWidth: 1, borderColor: '#303440' },

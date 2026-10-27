@@ -1,4 +1,3 @@
-
 {
   "cli": {
     "version": ">= 16.0.0",
@@ -11,7 +10,7 @@
         "buildType": "apk"
       },
       "env": {
-        "EXPO_PUBLIC_FITTRACK_API_URL": "https://fittrack-ai-api-eight.vercel.app"
+        "EXPO_PUBLIC_FITTRACK_API_URL": "https://fittrack-ai-backend-ten.vercel.app"
       },
       "channel": "preview"
     },
@@ -21,4 +20,3 @@
     }
   }
 }
-
