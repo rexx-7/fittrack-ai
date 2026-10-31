@@ -10,6 +10,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { glass } from '../constants/glassTheme';
+import { FocusGate } from '../components/ui/FocusGate';
+import { palette, themedStyles } from '../constants/themes';
 
 type WeightEntry = {
   id: string;
@@ -132,7 +135,7 @@ function WeightChart({ entries }: { entries: WeightEntry[] }) {
   );
 }
 
-export default function ProgressScreen() {
+function ProgressScreen() {
   const [entries, setEntries] = useState<WeightEntry[]>([]);
   const [weightInput, setWeightInput] = useState('');
   const [loading, setLoading] = useState(true);
@@ -411,10 +414,10 @@ export default function ProgressScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   container: {
     flex: 1,
-    backgroundColor: '#0B0D12',
+    backgroundColor: 'transparent',
   },
   content: {
     padding: 20,
@@ -433,15 +436,15 @@ const styles = StyleSheet.create({
     marginBottom: 28,
   },
   card: {
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#282C36',
+    borderColor: glass.edge, ...glass.lit,
     padding: 20,
     marginBottom: 16,
   },
   cardTitle: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 13,
     fontWeight: '800',
     letterSpacing: 1.2,
@@ -453,7 +456,7 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   unit: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 20,
   },
   goalRow: {
@@ -471,18 +474,18 @@ const styles = StyleSheet.create({
   },
   progressBackground: {
     height: 8,
-    backgroundColor: '#303440',
+    backgroundColor: glass.track,
     borderRadius: 8,
     overflow: 'hidden',
     marginTop: 4,
   },
   progressFill: {
     height: 8,
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     borderRadius: 8,
   },
   goalText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 14,
     fontWeight: '700',
     marginTop: 12,
@@ -495,8 +498,8 @@ const styles = StyleSheet.create({
   },
   input: {
     flex: 1,
-    backgroundColor: '#0B0D12',
-    borderColor: '#343946',
+    backgroundColor: glass.fillInset,
+    borderColor: glass.edge,
     borderWidth: 1,
     borderRadius: 12,
     paddingHorizontal: 14,
@@ -505,12 +508,12 @@ const styles = StyleSheet.create({
     fontSize: 17,
   },
   inputUnit: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 16,
     fontWeight: '800',
   },
   primaryButton: {
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     borderRadius: 12,
     padding: 15,
     alignItems: 'center',
@@ -552,13 +555,13 @@ const styles = StyleSheet.create({
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     zIndex: 2,
   },
   chartLine: {
     position: 'absolute',
     height: 2,
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     transformOrigin: 'left center',
   },
   chartLabels: {
@@ -576,7 +579,7 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#282C36',
+    borderBottomColor: glass.edge,
   },
   historyWeight: {
     color: '#FFFFFF',
@@ -600,4 +603,12 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 18,
   },
-});
+}));
+
+export default function ProgressScreenGated() {
+  return (
+    <FocusGate>
+      <ProgressScreen />
+    </FocusGate>
+  );
+}

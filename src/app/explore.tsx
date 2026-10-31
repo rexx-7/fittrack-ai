@@ -10,8 +10,9 @@ import { Collapsible } from '@/components/ui/collapsible';
 import { WebBadge } from '@/components/web-badge';
 import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
 import { useTheme } from '@/hooks/use-theme';
+import { FocusGate } from '../components/ui/FocusGate';
 
-export default function TabTwoScreen() {
+function TabTwoScreen() {
   const safeAreaInsets = useSafeAreaInsets();
   const insets = {
     ...safeAreaInsets,
@@ -178,3 +179,11 @@ const styles = StyleSheet.create({
     alignSelf: 'center',
   },
 });
+
+export default function TabTwoScreenGated() {
+  return (
+    <FocusGate>
+      <TabTwoScreen />
+    </FocusGate>
+  );
+}

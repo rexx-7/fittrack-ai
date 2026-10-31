@@ -16,6 +16,9 @@ import {
   TextInput,
   View,
 } from 'react-native';
+import { glass } from '../constants/glassTheme';
+import { FocusGate } from '../components/ui/FocusGate';
+import { palette, themedStyles } from '../constants/themes';
 
 type Meal = 'Breakfast' | 'Lunch' | 'Dinner' | 'Snacks';
 
@@ -425,7 +428,7 @@ function numberText(value: number | string | null | undefined) {
   return Number(numericValue.toFixed(1)).toString();
 }
 
-export default function NutritionScreen() {
+function NutritionScreen() {
   const [entries, setEntries] = useState<FoodEntry[]>([]);
   const [targets, setTargets] = useState<NutritionTargets>(DEFAULT_TARGETS);
   const [selectedMeal, setSelectedMeal] = useState<Meal>('Breakfast');
@@ -1617,7 +1620,7 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('library')} disabled={scanLoading}><Text style={styles.scanButtonText}>Choose Photo</Text></Pressable>
           </View>
           {scanImage && <Image source={{ uri: scanImage }} style={styles.scanPreview} resizeMode="contain" />}
-          {scanLoading && <View style={styles.scanLoading}><ActivityIndicator color="#A3E635" /><Text style={styles.description}>Analyzing food photo…</Text></View>}
+          {scanLoading && <View style={styles.scanLoading}><ActivityIndicator color={palette.accent} /><Text style={styles.description}>Analyzing food photo…</Text></View>}
           {!!scanError && <Text style={styles.scanError}>{scanError}</Text>}
           {!!scanNotes && <Text style={styles.description}>{scanNotes}</Text>}
           {scannedFoods.length > 0 && <>
@@ -1703,10 +1706,10 @@ function NumberField({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: {
     flex: 1,
-    backgroundColor: '#0B0D12',
+    backgroundColor: 'transparent',
   },
   content: {
     padding: 20,
@@ -1728,18 +1731,18 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderRadius: 16,
     padding: 10,
     marginBottom: 16,
     borderWidth: 1,
-    borderColor: '#282C36',
+    borderColor: glass.edge, ...glass.lit,
   },
   dateButton: {
     width: 42,
     height: 42,
     borderRadius: 12,
-    backgroundColor: '#242833',
+    backgroundColor: glass.fillRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1747,7 +1750,7 @@ const styles = StyleSheet.create({
     opacity: 0.3,
   },
   dateButtonText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 28,
     fontWeight: '700',
     lineHeight: 32,
@@ -1767,15 +1770,15 @@ const styles = StyleSheet.create({
     marginTop: 3,
   },
   card: {
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderRadius: 18,
     borderWidth: 1,
-    borderColor: '#282C36',
+    borderColor: glass.edge, ...glass.lit,
     padding: 18,
     marginBottom: 16,
   },
   cardTitle: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 18,
     fontWeight: '800',
     marginBottom: 8,
@@ -1794,13 +1797,13 @@ const styles = StyleSheet.create({
   },
   progressBackground: {
     height: 8,
-    backgroundColor: '#303440',
+    backgroundColor: glass.track,
     borderRadius: 8,
     overflow: 'hidden',
   },
   progressFill: {
     height: 8,
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     borderRadius: 8,
   },
   description: {
@@ -1817,7 +1820,7 @@ const styles = StyleSheet.create({
   fiberPanel: {
     marginTop: 14,
     padding: 12,
-    backgroundColor: '#20242D',
+    backgroundColor: glass.fillRaised,
     borderRadius: 12,
   },
   fiberHeader: {
@@ -1833,7 +1836,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   fiberValue: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -1853,7 +1856,7 @@ const styles = StyleSheet.create({
   nutrientItem: {
     width: '48%',
     flexGrow: 1,
-    backgroundColor: '#20242D',
+    backgroundColor: glass.fillRaised,
     borderRadius: 10,
     padding: 12,
   },
@@ -1872,7 +1875,7 @@ const styles = StyleSheet.create({
   macroCard: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: '#20242D',
+    backgroundColor: glass.fillRaised,
     borderRadius: 12,
     padding: 10,
   },
@@ -1883,7 +1886,7 @@ const styles = StyleSheet.create({
     letterSpacing: 0.8,
   },
   macroValue: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 17,
     fontWeight: '800',
     marginTop: 8,
@@ -1895,14 +1898,14 @@ const styles = StyleSheet.create({
   },
   miniProgressBackground: {
     height: 4,
-    backgroundColor: '#3A3F4A',
+    backgroundColor: glass.track,
     borderRadius: 4,
     overflow: 'hidden',
     marginTop: 9,
   },
   miniProgressFill: {
     height: 4,
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     borderRadius: 4,
   },
   waterAmountText: {
@@ -1924,15 +1927,15 @@ const styles = StyleSheet.create({
   },
   waterButton: {
     flex: 1,
-    backgroundColor: '#222B19',
-    borderColor: '#A3E635',
+    backgroundColor: glass.tint,
+    borderColor: palette.accent,
     borderWidth: 1,
     borderRadius: 10,
     paddingVertical: 11,
     alignItems: 'center',
   },
   waterButtonText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -1951,7 +1954,7 @@ const styles = StyleSheet.create({
     width: 32,
     height: 32,
     borderRadius: 9,
-    backgroundColor: '#242833',
+    backgroundColor: glass.fillRaised,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1984,13 +1987,13 @@ const styles = StyleSheet.create({
     borderRadius: 10,
     paddingHorizontal: 11,
     paddingVertical: 9,
-    backgroundColor: '#242833',
+    backgroundColor: glass.fillRaised,
     borderWidth: 1,
-    borderColor: '#343946',
+    borderColor: glass.edge,
   },
   selectedChip: {
-    backgroundColor: '#29351A',
-    borderColor: '#A3E635',
+    backgroundColor: glass.tint,
+    borderColor: palette.accent,
   },
   mealChipText: {
     color: '#C3C7D1',
@@ -1998,11 +2001,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   selectedChipText: {
-    color: '#A3E635',
+    color: palette.accent,
   },
   input: {
-    backgroundColor: '#0F1117',
-    borderColor: '#343946',
+    backgroundColor: glass.fillInset,
+    borderColor: glass.edge,
     borderWidth: 1,
     borderRadius: 10,
     paddingHorizontal: 12,
@@ -2016,15 +2019,15 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
     padding: 12,
     marginTop: 7,
-    backgroundColor: '#20242D',
+    backgroundColor: glass.fillRaised,
     borderRadius: 10,
     borderWidth: 1,
-    borderColor: '#303440',
+    borderColor: glass.edge,
     gap: 8,
   },
   selectedFoodOption: {
-    backgroundColor: '#29351A',
-    borderColor: '#A3E635',
+    backgroundColor: glass.tint,
+    borderColor: palette.accent,
   },
   foodOptionText: {
     flex: 1,
@@ -2040,7 +2043,7 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   foodCalories: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 12,
     fontWeight: '800',
   },
@@ -2057,12 +2060,12 @@ const styles = StyleSheet.create({
     marginTop: 12,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#151820',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#3A4A26',
+    borderColor: glass.tintEdge,
   },
   usdaResultsHeading: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 12,
     fontWeight: '800',
     marginBottom: 4,
@@ -2071,17 +2074,17 @@ const styles = StyleSheet.create({
     marginTop: 12,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#20242D',
+    backgroundColor: glass.fillRaised,
     borderWidth: 1,
-    borderColor: '#3A4A26',
+    borderColor: glass.tintEdge,
   },
   selectedFoodName: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 15,
     fontWeight: '800',
   },
   primaryButton: {
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     borderRadius: 11,
     padding: 14,
     alignItems: 'center',
@@ -2098,10 +2101,10 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     marginTop: 14,
     borderWidth: 1,
-    borderColor: '#A3E635',
+    borderColor: palette.accent,
   },
   secondaryButtonText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -2109,13 +2112,13 @@ const styles = StyleSheet.create({
     marginTop: 12,
     padding: 12,
     borderRadius: 12,
-    backgroundColor: '#20242D',
+    backgroundColor: glass.fillRaised,
   },
   mealSection: {
     marginTop: 16,
   },
   mealHeading: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 14,
     fontWeight: '800',
     marginBottom: 8,
@@ -2126,7 +2129,7 @@ const styles = StyleSheet.create({
     alignItems: 'flex-start',
     paddingVertical: 12,
     borderBottomWidth: 1,
-    borderBottomColor: '#303440',
+    borderBottomColor: glass.edge,
     gap: 10,
   },
   logEntryDetails: {
@@ -2158,26 +2161,34 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginTop: 10,
   },
-  recipeIngredientRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#282C36' },
-  savedRecipeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: '#282C36' },
-  recipeLogButton: { backgroundColor: '#A3E635', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
+  recipeIngredientRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: glass.edge },
+  savedRecipeRow: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 12, borderBottomWidth: 1, borderBottomColor: glass.edge },
+  recipeLogButton: { backgroundColor: palette.accent, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 8 },
   recipeLogText: { color: '#0B0D12', fontWeight: '800' },
 
   scanButtonRow: { flexDirection: 'row', gap: 10, marginTop: 14 },
-  scanButton: { flex: 1, backgroundColor: '#20242D', borderColor: '#A3E635', borderWidth: 1, borderRadius: 11, padding: 13, alignItems: 'center' },
-  scanButtonText: { color: '#A3E635', fontSize: 13, fontWeight: '800' },
-  scanPreview: { width: '100%', height: 220, marginTop: 14, borderRadius: 12, backgroundColor: '#171A22' },
+  scanButton: { flex: 1, backgroundColor: glass.fillRaised, borderColor: palette.accent, borderWidth: 1, borderRadius: 11, padding: 13, alignItems: 'center' },
+  scanButtonText: { color: palette.accent, fontSize: 13, fontWeight: '800' },
+  scanPreview: { width: '100%', height: 220, marginTop: 14, borderRadius: 12, backgroundColor: glass.fill, ...glass.web },
   scanLoading: { flexDirection: 'row', alignItems: 'center', gap: 10, paddingVertical: 14 },
   scanError: { color: '#F87171', fontSize: 13, marginTop: 12, lineHeight: 19 },
-  scanProviderActive: { borderColor: '#A3E635', borderWidth: 1.5, backgroundColor: '#26351A' },
+  scanProviderActive: { borderColor: palette.accent, borderWidth: 1.5, backgroundColor: glass.tint },
   scanSectionTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800', marginTop: 16, marginBottom: 8 },
   scanMealRow: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 8, marginBottom: 12 },
-  scanMealOption: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 9, borderWidth: 1, borderColor: '#303440' },
-  scanMealOptionActive: { backgroundColor: '#A3E635', borderColor: '#A3E635' },
+  scanMealOption: { paddingHorizontal: 10, paddingVertical: 8, borderRadius: 9, borderWidth: 1, borderColor: glass.edge },
+  scanMealOptionActive: { backgroundColor: palette.accent, borderColor: palette.accent },
   scanMealText: { color: '#C5C9D2', fontSize: 12 },
   scanMealTextActive: { color: '#11150A', fontWeight: '800' },
-  scannedFoodCard: { backgroundColor: '#171A22', borderRadius: 12, borderWidth: 1, borderColor: '#303440', padding: 12, marginTop: 10 },
+  scannedFoodCard: { backgroundColor: glass.fill, ...glass.web, borderRadius: 12, borderWidth: 1, borderColor: glass.edge, ...glass.lit, padding: 12, marginTop: 10 },
   scanNutrientGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   scanNutrientItem: { width: '31%', minWidth: 90, flexGrow: 1 },
 
-});
+}));
+
+export default function NutritionScreenGated() {
+  return (
+    <FocusGate>
+      <NutritionScreen />
+    </FocusGate>
+  );
+}

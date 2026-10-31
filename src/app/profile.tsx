@@ -13,6 +13,10 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { glass } from '../constants/glassTheme';
+import { FocusGate } from '../components/ui/FocusGate';
+import { palette, themedStyles } from '../constants/themes';
+import { ThemePicker } from '../components/ui/ThemePicker';
 
 const PROFILE_STORAGE_KEY = '@fittrack_ai_profile_v1';
 
@@ -59,7 +63,7 @@ function showMessage(title: string, message: string) {
   }
 }
 
-export default function ProfileScreen() {
+function ProfileScreen() {
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -235,7 +239,7 @@ export default function ProfileScreen() {
   if (loading) {
     return (
       <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#A3E635" />
+        <ActivityIndicator size="large" color={palette.accent} />
         <Text style={styles.loadingText}>Loading your profile...</Text>
       </View>
     );
@@ -492,6 +496,14 @@ export default function ProfileScreen() {
         </Text>
       </View>
 
+      {/* Appearance */}
+      <SectionHeader
+        title="Appearance"
+        subtitle="Pick a theme. It applies instantly and is saved on this device."
+      />
+
+      <ThemePicker />
+
       {/* Preferences */}
       <SectionHeader
         title="Preferences"
@@ -512,10 +524,10 @@ export default function ProfileScreen() {
             updateField('remindersEnabled', value)
           }
           trackColor={{
-            false: '#353946',
-            true: '#536D28',
+            false: 'rgba(255,255,255,0.16)',
+            true: palette.alpha(0.55),
           }}
-          thumbColor={profile.remindersEnabled ? '#A3E635' : '#C7CBD4'}
+          thumbColor={profile.remindersEnabled ? palette.accent : '#C7CBD4'}
         />
       </View>
 
@@ -602,7 +614,7 @@ function Field({
           onChangeText={onChangeText}
           keyboardType={keyboardType}
           autoCapitalize={autoCapitalize}
-          selectionColor="#A3E635"
+          selectionColor={palette.accent}
         />
 
         {suffix ? <Text style={styles.suffix}>{suffix}</Text> : null}
@@ -611,10 +623,10 @@ function Field({
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   container: {
     flex: 1,
-    backgroundColor: '#0B0D12',
+    backgroundColor: 'transparent',
   },
 
   content: {
@@ -624,7 +636,7 @@ const styles = StyleSheet.create({
 
   loadingContainer: {
     flex: 1,
-    backgroundColor: '#0B0D12',
+    backgroundColor: 'transparent',
     justifyContent: 'center',
     alignItems: 'center',
   },
@@ -644,7 +656,7 @@ const styles = StyleSheet.create({
   },
 
   brand: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 12,
     fontWeight: '900',
     letterSpacing: 2,
@@ -667,30 +679,30 @@ const styles = StyleSheet.create({
     width: 54,
     height: 54,
     borderRadius: 18,
-    backgroundColor: '#202B13',
+    backgroundColor: glass.tint,
     borderWidth: 1,
-    borderColor: '#536D28',
+    borderColor: glass.tintEdge,
     alignItems: 'center',
     justifyContent: 'center',
   },
 
   avatarText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 23,
     fontWeight: '900',
   },
 
   summaryCard: {
-    backgroundColor: '#151922',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#2D3425',
+    borderColor: glass.tintEdge,
     borderRadius: 20,
     padding: 20,
     marginBottom: 8,
   },
 
   cardEyebrow: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 10,
     fontWeight: '900',
     letterSpacing: 1.5,
@@ -736,20 +748,20 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 14,
-    backgroundColor: '#252B1D',
+    backgroundColor: glass.tint,
     alignItems: 'center',
     justifyContent: 'center',
     marginHorizontal: 12,
   },
 
   weightArrowText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 23,
     fontWeight: '900',
   },
 
   differenceContainer: {
-    backgroundColor: '#202B13',
+    backgroundColor: glass.tint,
     paddingVertical: 11,
     paddingHorizontal: 14,
     borderRadius: 11,
@@ -757,7 +769,7 @@ const styles = StyleSheet.create({
   },
 
   differenceText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -780,9 +792,9 @@ const styles = StyleSheet.create({
   },
 
   card: {
-    backgroundColor: '#151922',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#252A35',
+    borderColor: glass.edge, ...glass.lit,
     borderRadius: 17,
     padding: 16,
   },
@@ -811,9 +823,9 @@ const styles = StyleSheet.create({
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#0D1017',
+    backgroundColor: glass.fillInset,
     borderWidth: 1,
-    borderColor: '#303543',
+    borderColor: glass.edge,
     borderRadius: 11,
     paddingHorizontal: 12,
     minHeight: 47,
@@ -847,16 +859,16 @@ const styles = StyleSheet.create({
   goalOption: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#151922',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#252A35',
+    borderColor: glass.edge, ...glass.lit,
     borderRadius: 14,
     padding: 15,
   },
 
   goalOptionSelected: {
-    borderColor: '#6A8C30',
-    backgroundColor: '#192116',
+    borderColor: glass.tintEdge,
+    backgroundColor: glass.tint,
   },
 
   radioOuter: {
@@ -864,21 +876,21 @@ const styles = StyleSheet.create({
     height: 20,
     borderRadius: 10,
     borderWidth: 2,
-    borderColor: '#626879',
+    borderColor: glass.edge,
     alignItems: 'center',
     justifyContent: 'center',
     marginRight: 12,
   },
 
   radioOuterSelected: {
-    borderColor: '#A3E635',
+    borderColor: palette.accent,
   },
 
   radioInner: {
     width: 10,
     height: 10,
     borderRadius: 5,
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
   },
 
   goalTextContainer: {
@@ -899,7 +911,7 @@ const styles = StyleSheet.create({
   },
 
   selectedBadge: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 8,
     fontWeight: '900',
     marginLeft: 6,
@@ -909,9 +921,9 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#151922',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#252A35',
+    borderColor: glass.edge, ...glass.lit,
     borderRadius: 15,
     padding: 16,
   },
@@ -941,7 +953,7 @@ const styles = StyleSheet.create({
   },
 
   saveButton: {
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
     borderRadius: 13,
     minHeight: 53,
     alignItems: 'center',
@@ -966,7 +978,7 @@ const styles = StyleSheet.create({
     marginTop: 9,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: '#39313A',
+    borderColor: glass.dangerEdge,
   },
 
   resetButtonText: {
@@ -982,4 +994,12 @@ const styles = StyleSheet.create({
     marginTop: 26,
     lineHeight: 16,
   },
-});
+}));
+
+export default function ProfileScreenGated() {
+  return (
+    <FocusGate>
+      <ProfileScreen />
+    </FocusGate>
+  );
+}

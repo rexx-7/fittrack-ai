@@ -1,0 +1,467 @@
+import { BlurView } from 'expo-blur';
+import type { BlurTint } from 'expo-blur';
+import { LinearGradient } from 'expo-linear-gradient';
+import React, { useEffect, useRef } from 'react';
+import {
+  Animated,
+  Easing,
+  Platform,
+  Pressable,
+  StyleProp,
+  StyleSheet,
+  Text,
+  TextStyle,
+  useWindowDimensions,
+  View,
+  ViewStyle,
+} from 'react-native';
+import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
+
+import { palette } from '../../constants/themes';
+import { useGlassTheme } from './GlassThemeProvider';
+
+const IS_WEB = Platform.OS === 'web';
+
+// iOS gets Apple's own thin-material blur. Everything else uses the dark tint.
+// (Web is handled separately in <Blur /> with CSS backdrop-filter.)
+const NATIVE_TINT: BlurTint =
+  Platform.OS === 'ios' ? 'systemThinMaterialDark' : 'dark';
+
+/* -------------------------------------------------------------------------- */
+/*  Blur                                                                      */
+/* -------------------------------------------------------------------------- */
+
+function Blur({
+  intensity,
+  style,
+}: {
+  intensity: number;
+  style?: StyleProp<ViewStyle>;
+}) {
+  if (IS_WEB) {
+    // Safari/iOS PWA: backdrop-filter with a saturation boost is what gives
+    // Liquid Glass its vivid, "refracting" look.
+    const filter = `blur(${Math.round(8 + intensity * 0.32)}px) saturate(125%)`;
+
+    return (
+      <View
+        pointerEvents="none"
+        style={[
+          style,
+          { backdropFilter: filter, WebkitBackdropFilter: filter } as ViewStyle,
+        ]}
+      />
+    );
+  }
+
+  return <BlurView intensity={intensity} tint={NATIVE_TINT} style={style} />;
+}
+
+/* -------------------------------------------------------------------------- */
+/*  The glass material                                                        */
+/* -------------------------------------------------------------------------- */
+
+type GlassLayersProps = {
+  radius: number;
+  intensity: number;
+  /** Colour wash laid over the blur. */
+  wash?: string;
+  /** Draw the lit rim. */
+  rim?: boolean;
+};
+
+/**
+ * Stack of layers that make up the material. Always rendered inside a parent
+ * with `overflow: 'hidden'` and the same border radius.
+ *
+ *   1. backdrop blur
+ *   2. colour wash
+ *   3. diagonal sheen — bright top-left, faint bottom-right bounce light
+ *   4. bottom shading for volume
+ *   5. specular line along the top edge
+ *   6. rim — brighter on the top/left, as if lit from above
+ */
+function GlassLayers({
+  radius,
+  intensity,
+  wash = 'rgba(12,14,22,0.34)',
+  rim = true,
+}: GlassLayersProps) {
+  return (
+    <>
+      <Blur intensity={intensity} style={StyleSheet.absoluteFill} />
+
+      <View
+        pointerEvents="none"
+        style={[StyleSheet.absoluteFill, { backgroundColor: wash }]}
+      />
+
+      <LinearGradient
+        pointerEvents="none"
+        colors={[
+          'rgba(255,255,255,0.15)',
+          'rgba(255,255,255,0.04)',
+          'rgba(255,255,255,0)',
+          'rgba(255,255,255,0.06)',
+        ]}
+        locations={[0, 0.28, 0.62, 1]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+
+      <LinearGradient
+        pointerEvents="none"
+        colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.20)']}
+        start={{ x: 0.5, y: 0.45 }}
+        end={{ x: 0.5, y: 1 }}
+        style={StyleSheet.absoluteFill}
+      />
+
+      <LinearGradient
+        pointerEvents="none"
+        colors={[
+          'rgba(255,255,255,0)',
+          'rgba(255,255,255,0.65)',
+          'rgba(255,255,255,0)',
+        ]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 0 }}
+        style={[
+          styles.specular,
+          { left: radius * 0.7, right: radius * 0.7 },
+        ]}
+      />
+
+      {rim ? (
+        <View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, styles.rim, { borderRadius: radius }]}
+        />
+      ) : null}
+    </>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Ambient background                                                        */
+/* -------------------------------------------------------------------------- */
+
+/**
+ * The light that lives behind the glass. Render once, behind the whole app
+ * (see _layout.tsx), and make every screen background transparent.
+ *
+ * Two slowly drifting layers of soft colour give the glass something to blur
+ * and refract, and add a little parallax life.
+ */
+export function GlassBackground() {
+  const { width, height } = useWindowDimensions();
+  const { theme } = useGlassTheme();
+
+  const driftA = useRef(new Animated.Value(0)).current;
+  const driftB = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    const useNativeDriver = !IS_WEB;
+
+    const makeLoop = (value: Animated.Value, duration: number) =>
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(value, {
+            toValue: 1,
+            duration,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver,
+          }),
+          Animated.timing(value, {
+            toValue: 0,
+            duration,
+            easing: Easing.inOut(Easing.sin),
+            useNativeDriver,
+          }),
+        ]),
+      );
+
+    const a = makeLoop(driftA, 15000);
+    const b = makeLoop(driftB, 19000);
+
+    a.start();
+    b.start();
+
+    return () => {
+      a.stop();
+      b.stop();
+    };
+  }, [driftA, driftB]);
+
+  const k = theme.intensity;
+  const [c1, c2, c3, c4] = theme.orbs;
+
+  // Layers are oversized so drifting never reveals an edge.
+  const pad = 60;
+  const w = width + pad * 2;
+  const h = height + pad * 2;
+
+  const layerStyle = (
+    value: Animated.Value,
+    dx: number,
+    dy: number,
+  ): Animated.WithAnimatedObject<ViewStyle> => ({
+    position: 'absolute',
+    left: -pad,
+    top: -pad,
+    width: w,
+    height: h,
+    transform: [
+      { translateX: value.interpolate({ inputRange: [0, 1], outputRange: [-dx, dx] }) },
+      { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [dy, -dy] }) },
+    ],
+  });
+
+  // One soft radial light: bright core fading to nothing.
+  const orbGradient = (id: string, color: string, peak: number) => (
+    <RadialGradient id={id} cx="50%" cy="50%" r="50%">
+      <Stop offset="0" stopColor={color} stopOpacity={peak * k} />
+      <Stop offset="0.55" stopColor={color} stopOpacity={peak * k * 0.27} />
+      <Stop offset="1" stopColor={color} stopOpacity={0} />
+    </RadialGradient>
+  );
+
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.backgroundRoot, { backgroundColor: theme.baseTop }]}
+    >
+      <LinearGradient
+        colors={[theme.baseTop, theme.baseMid, theme.baseTop]}
+        locations={[0, 0.5, 1]}
+        style={StyleSheet.absoluteFill}
+      />
+
+      <Animated.View style={layerStyle(driftA, 34, 24)}>
+        <Svg width={w} height={h}>
+          <Defs>
+            {orbGradient('orb1', c1, 0.15)}
+            {orbGradient('orb2', c2, 0.13)}
+          </Defs>
+
+          <Circle
+            cx={pad + width * 0.92}
+            cy={pad + height * 0.04}
+            r={width * 0.85}
+            fill="url(#orb1)"
+          />
+          <Circle
+            cx={pad + width * 0.02}
+            cy={pad + height * 0.5}
+            r={width * 0.7}
+            fill="url(#orb2)"
+          />
+        </Svg>
+      </Animated.View>
+
+      <Animated.View style={layerStyle(driftB, 28, 30)}>
+        <Svg width={w} height={h}>
+          <Defs>
+            {orbGradient('orb3', c3, 0.13)}
+            {orbGradient('orb4', c4, 0.07)}
+          </Defs>
+
+          <Circle
+            cx={pad + width * 0.15}
+            cy={pad + height * 0.97}
+            r={width * 0.9}
+            fill="url(#orb3)"
+          />
+          <Circle
+            cx={pad + width * 0.95}
+            cy={pad + height * 0.72}
+            r={width * 0.55}
+            fill="url(#orb4)"
+          />
+        </Svg>
+      </Animated.View>
+    </View>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  GlassCard                                                                 */
+/* -------------------------------------------------------------------------- */
+
+type GlassCardProps = {
+  children: React.ReactNode;
+  style?: StyleProp<ViewStyle>;
+  intensity?: number;
+  /** Fallback radius. A `borderRadius` in `style` wins. */
+  radius?: number;
+  /** Inner padding. Defaults to true. */
+  padded?: boolean;
+  /** Override the colour wash, e.g. a lime tint for a highlighted card. */
+  wash?: string;
+};
+
+export function GlassCard({
+  children,
+  style,
+  intensity = 40,
+  radius = 22,
+  padded = true,
+  wash,
+}: GlassCardProps) {
+  const flat = StyleSheet.flatten(style) as ViewStyle | undefined;
+  const r = typeof flat?.borderRadius === 'number' ? flat.borderRadius : radius;
+
+  return (
+    <View style={[styles.cardContainer, { borderRadius: r }, style]}>
+      <GlassLayers radius={r} intensity={intensity} wash={wash} />
+      <View style={padded ? styles.cardContent : undefined}>{children}</View>
+    </View>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  GlassButton                                                               */
+/* -------------------------------------------------------------------------- */
+
+type GlassButtonProps = {
+  title: string;
+  onPress: () => void;
+  style?: StyleProp<ViewStyle>;
+  textStyle?: StyleProp<TextStyle>;
+  disabled?: boolean;
+  /** `tinted` = glass tinted with the theme accent (default). `clear` = neutral glass. */
+  variant?: 'tinted' | 'clear';
+};
+
+export function GlassButton({
+  title,
+  onPress,
+  style,
+  textStyle,
+  disabled = false,
+  variant = 'tinted',
+}: GlassButtonProps) {
+  const tinted = variant === 'tinted';
+  const flat = StyleSheet.flatten(style) as ViewStyle | undefined;
+  const r = typeof flat?.borderRadius === 'number' ? flat.borderRadius : 25;
+
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={disabled}
+      accessibilityRole="button"
+      accessibilityState={{ disabled }}
+      style={({ pressed }) => [
+        styles.button,
+        { borderRadius: r },
+        pressed && styles.buttonPressed,
+        disabled && styles.buttonDisabled,
+        style,
+      ]}
+    >
+      <GlassLayers
+        radius={r}
+        intensity={45}
+        wash={tinted ? palette.alpha(0.22) : 'rgba(255,255,255,0.06)'}
+      />
+
+      <Text
+        style={[
+          styles.buttonText,
+          tinted ? { color: palette.accent } : styles.buttonTextClear,
+          textStyle,
+        ]}
+      >
+        {title}
+      </Text>
+    </Pressable>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  GlassBar — surface for the floating tab bar                               */
+/* -------------------------------------------------------------------------- */
+
+export function GlassBar({
+  radius = 34,
+  intensity = 75,
+}: {
+  radius?: number;
+  intensity?: number;
+}) {
+  return (
+    <View
+      pointerEvents="none"
+      style={[styles.bar, { borderRadius: radius }]}
+    >
+      <GlassLayers
+        radius={radius}
+        intensity={intensity}
+        wash="rgba(14,17,26,0.55)"
+      />
+    </View>
+  );
+}
+
+/* -------------------------------------------------------------------------- */
+/*  Styles                                                                    */
+/* -------------------------------------------------------------------------- */
+
+const styles = StyleSheet.create({
+  backgroundRoot: {
+    ...StyleSheet.absoluteFillObject,
+    overflow: 'hidden',
+    backgroundColor: '#05060A',
+  },
+
+  specular: {
+    position: 'absolute',
+    top: 0,
+    height: 1,
+  },
+
+  rim: {
+    borderWidth: 1,
+    borderColor: 'rgba(255,255,255,0.10)',
+    borderTopColor: 'rgba(255,255,255,0.40)',
+    borderLeftColor: 'rgba(255,255,255,0.22)',
+    borderBottomColor: 'rgba(255,255,255,0.07)',
+  },
+
+  cardContainer: {
+    overflow: 'hidden',
+    backgroundColor: 'transparent',
+  },
+  cardContent: {
+    padding: 16,
+  },
+
+  button: {
+    minHeight: 50,
+    overflow: 'hidden',
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 22,
+  },
+  buttonPressed: {
+    opacity: 0.8,
+    transform: [{ scale: 0.97 }],
+  },
+  buttonDisabled: {
+    opacity: 0.4,
+  },
+  buttonText: {
+    fontSize: 15,
+    fontWeight: '700',
+    letterSpacing: 0.2,
+  },
+  buttonTextClear: {
+    color: '#FFFFFF',
+  },
+
+  bar: {
+    ...StyleSheet.absoluteFillObject,
+    overflow: 'hidden',
+  },
+});

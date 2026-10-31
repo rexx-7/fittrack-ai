@@ -31,6 +31,8 @@ yarn-error.*
 *.pem
 
 # local env files
+.env.imagekit
+.env.imagekit.*
 .env
 .env.*
 !.env.example

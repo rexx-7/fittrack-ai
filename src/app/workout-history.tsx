@@ -12,6 +12,9 @@ import {
   TouchableOpacity,
   View,
 } from 'react-native';
+import { glass } from '../constants/glassTheme';
+import { FocusGate } from '../components/ui/FocusGate';
+import { palette, themedStyles } from '../constants/themes';
 
 const HISTORY_STORAGE_KEY = '@fittrack_ai_workout_history_v1';
 
@@ -52,7 +55,7 @@ function isWithinFilter(dateValue: string, filter: Filter) {
   return date >= start;
 }
 
-export default function WorkoutHistoryScreen() {
+function WorkoutHistoryScreen() {
   const router = useRouter();
   const [history, setHistory] = useState<WorkoutHistoryEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -246,7 +249,7 @@ export default function WorkoutHistoryScreen() {
       </View>
 
       {loading ? (
-        <View style={styles.emptyCard}><ActivityIndicator color="#A3E635" /><Text style={styles.emptyText}>Loading your history...</Text></View>
+        <View style={styles.emptyCard}><ActivityIndicator color={palette.accent} /><Text style={styles.emptyText}>Loading your history...</Text></View>
       ) : visibleHistory.length === 0 ? (
         <View style={styles.emptyCard}>
           <Text style={styles.emptyIcon}>📋</Text>
@@ -380,70 +383,78 @@ export default function WorkoutHistoryScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  screen: { flex: 1, backgroundColor: '#0B0D12' },
+const styles = themedStyles(() => ({
+  screen: { flex: 1, backgroundColor: 'transparent' },
   container: { padding: 20, paddingTop: 55, paddingBottom: 100, maxWidth: 760, width: '100%', alignSelf: 'center' },
-  backButton: { alignSelf: 'flex-start', paddingVertical: 9, paddingHorizontal: 12, backgroundColor: '#171A22', borderRadius: 10, marginBottom: 22 },
-  backText: { color: '#A3E635', fontSize: 13, fontWeight: '800' },
-  eyebrow: { color: '#A3E635', fontSize: 11, fontWeight: '800', letterSpacing: 2, marginBottom: 8 },
+  backButton: { alignSelf: 'flex-start', paddingVertical: 9, paddingHorizontal: 12, backgroundColor: glass.fill, ...glass.web, borderRadius: 10, marginBottom: 22 },
+  backText: { color: palette.accent, fontSize: 13, fontWeight: '800' },
+  eyebrow: { color: palette.accent, fontSize: 11, fontWeight: '800', letterSpacing: 2, marginBottom: 8 },
   heading: { color: '#FFFFFF', fontSize: 30, fontWeight: '800' },
   subtitle: { color: '#858B99', fontSize: 14, lineHeight: 21, marginTop: 8, marginBottom: 20 },
   statsRow: { flexDirection: 'row', gap: 12, marginBottom: 18 },
-  statCard: { flex: 1, backgroundColor: '#171A22', borderColor: '#282C36', borderWidth: 1, borderRadius: 15, padding: 17 },
-  statNumber: { color: '#A3E635', fontSize: 24, fontWeight: '900' },
+  statCard: { flex: 1, backgroundColor: glass.fill, ...glass.web, borderColor: glass.edge, ...glass.lit, borderWidth: 1, borderRadius: 15, padding: 17 },
+  statNumber: { color: palette.accent, fontSize: 24, fontWeight: '900' },
   statLabel: { color: '#858B99', fontSize: 12, marginTop: 6 },
   filters: { flexDirection: 'row', gap: 8, marginBottom: 18 },
-  filterButton: { flex: 1, alignItems: 'center', paddingVertical: 11, paddingHorizontal: 8, backgroundColor: '#171A22', borderRadius: 10, borderWidth: 1, borderColor: '#282C36' },
-  filterActive: { backgroundColor: '#A3E635', borderColor: '#A3E635' },
+  filterButton: { flex: 1, alignItems: 'center', paddingVertical: 11, paddingHorizontal: 8, backgroundColor: glass.fill, ...glass.web, borderRadius: 10, borderWidth: 1, borderColor: glass.edge, ...glass.lit },
+  filterActive: { backgroundColor: palette.accent, borderColor: palette.accent },
   filterText: { color: '#C3C7D1', fontSize: 12, fontWeight: '800' },
   filterTextActive: { color: '#10130B' },
-  emptyCard: { alignItems: 'center', backgroundColor: '#171A22', borderWidth: 1, borderColor: '#282C36', borderRadius: 18, padding: 25, marginTop: 4 },
+  emptyCard: { alignItems: 'center', backgroundColor: glass.fill, ...glass.web, borderWidth: 1, borderColor: glass.edge, ...glass.lit, borderRadius: 18, padding: 25, marginTop: 4 },
   emptyIcon: { fontSize: 36, marginBottom: 10 },
   emptyText: { color: '#858B99', fontSize: 13, lineHeight: 20, textAlign: 'center', marginTop: 10 },
   cardTitle: { color: '#FFFFFF', fontSize: 17, fontWeight: '800', marginTop: 3 },
-  primaryButton: { backgroundColor: '#A3E635', borderRadius: 11, paddingVertical: 12, paddingHorizontal: 18, marginTop: 18 },
+  primaryButton: { backgroundColor: palette.accent, borderRadius: 11, paddingVertical: 12, paddingHorizontal: 18, marginTop: 18 },
   primaryButtonText: { color: '#10130B', fontSize: 13, fontWeight: '900' },
-  workoutCard: { backgroundColor: '#171A22', borderWidth: 1, borderColor: '#282C36', borderRadius: 17, padding: 17, marginBottom: 13 },
+  workoutCard: { backgroundColor: glass.fill, ...glass.web, borderWidth: 1, borderColor: glass.edge, ...glass.lit, borderRadius: 17, padding: 17, marginBottom: 13 },
   cardTopRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 10 },
   flexOne: { flex: 1 },
-  dayLabel: { color: '#A3E635', fontSize: 10, fontWeight: '900', letterSpacing: 1.2, marginBottom: 5 },
-  expandLabel: { color: '#A3E635', fontSize: 12, fontWeight: '800' },
+  dayLabel: { color: palette.accent, fontSize: 10, fontWeight: '900', letterSpacing: 1.2, marginBottom: 5 },
+  expandLabel: { color: palette.accent, fontSize: 12, fontWeight: '800' },
   dateText: { color: '#858B99', fontSize: 12, marginTop: 9 },
   metricsRow: { flexDirection: 'row', gap: 10, marginTop: 15 },
-  metric: { flex: 1, backgroundColor: '#10131A', borderRadius: 10, padding: 11 },
+  metric: { flex: 1, backgroundColor: glass.fillInset, borderRadius: 10, padding: 11 },
   metricValue: { color: '#FFFFFF', fontSize: 17, fontWeight: '800' },
   metricLabel: { color: '#858B99', fontSize: 10, marginTop: 4 },
-  details: { borderTopWidth: 1, borderTopColor: '#303541', marginTop: 16, paddingTop: 14 },
-  exerciseDetail: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: '#282C36' },
+  details: { borderTopWidth: 1, borderTopColor: glass.edge, marginTop: 16, paddingTop: 14 },
+  exerciseDetail: { paddingVertical: 10, borderBottomWidth: 1, borderBottomColor: glass.edge },
   exerciseHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  removeExerciseButton: { backgroundColor: '#302027', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 7 },
+  removeExerciseButton: { backgroundColor: glass.danger, borderRadius: 7, paddingHorizontal: 9, paddingVertical: 7 },
   removeExerciseText: { color: '#FCA5A5', fontSize: 10, fontWeight: '800' },
-  addExerciseCard: { backgroundColor: '#10131A', borderColor: '#303541', borderWidth: 1, borderRadius: 11, padding: 12, marginTop: 14 },
+  addExerciseCard: { backgroundColor: glass.fillInset, borderColor: glass.edge, borderWidth: 1, borderRadius: 11, padding: 12, marginTop: 14 },
   addExerciseTitle: { color: '#FFFFFF', fontSize: 13, fontWeight: '900', marginBottom: 9 },
-  exerciseInput: { color: '#FFFFFF', backgroundColor: '#202530', borderColor: '#3A414F', borderWidth: 1, borderRadius: 8, minHeight: 40, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, marginBottom: 8 },
-  addExerciseButton: { alignSelf: 'flex-start', backgroundColor: '#A3E635', borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, marginTop: 2 },
+  exerciseInput: { color: '#FFFFFF', backgroundColor: glass.fillRaised, borderColor: glass.edge, borderWidth: 1, borderRadius: 8, minHeight: 40, paddingHorizontal: 10, paddingVertical: 8, fontSize: 13, marginBottom: 8 },
+  addExerciseButton: { alignSelf: 'flex-start', backgroundColor: palette.accent, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, marginTop: 2 },
   addExerciseButtonText: { color: '#10130B', fontSize: 11, fontWeight: '900' },
   addExerciseHint: { color: '#858B99', fontSize: 11, lineHeight: 16, marginTop: 8 },
   exerciseName: { color: '#FFFFFF', fontSize: 14, fontWeight: '800' },
-  muscleText: { color: '#A3E635', fontSize: 11, marginTop: 4, marginBottom: 6 },
+  muscleText: { color: palette.accent, fontSize: 11, marginTop: 4, marginBottom: 6 },
   setDetail: { color: '#C3C7D1', fontSize: 12, lineHeight: 20 },
-  editSetRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap', marginTop: 9, padding: 9, backgroundColor: '#10131A', borderRadius: 10 },
+  editSetRow: { flexDirection: 'row', alignItems: 'center', gap: 7, flexWrap: 'wrap', marginTop: 9, padding: 9, backgroundColor: glass.fillInset, borderRadius: 10 },
   editSetLabel: { color: '#C3C7D1', fontSize: 12, fontWeight: '800', minWidth: 42 },
   inputGroup: { minWidth: 58 },
   inputLabel: { color: '#858B99', fontSize: 9, fontWeight: '800', marginBottom: 4 },
-  setInput: { color: '#FFFFFF', backgroundColor: '#202530', borderColor: '#3A414F', borderWidth: 1, borderRadius: 7, minWidth: 58, height: 38, paddingHorizontal: 8, paddingVertical: 5, fontSize: 14 },
-  doneToggle: { backgroundColor: '#252A35', borderRadius: 7, paddingHorizontal: 9, paddingVertical: 10, marginTop: 13 },
-  doneToggleActive: { backgroundColor: '#A3E635' },
+  setInput: { color: '#FFFFFF', backgroundColor: glass.fillRaised, borderColor: glass.edge, borderWidth: 1, borderRadius: 7, minWidth: 58, height: 38, paddingHorizontal: 8, paddingVertical: 5, fontSize: 14 },
+  doneToggle: { backgroundColor: glass.fillRaised, borderRadius: 7, paddingHorizontal: 9, paddingVertical: 10, marginTop: 13 },
+  doneToggleActive: { backgroundColor: palette.accent },
   doneToggleText: { color: '#C3C7D1', fontSize: 10, fontWeight: '800' },
   doneToggleTextActive: { color: '#10130B' },
-  editButton: { alignSelf: 'flex-start', backgroundColor: '#26311B', borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13, marginTop: 15 },
-  editButtonText: { color: '#A3E635', fontSize: 12, fontWeight: '800' },
+  editButton: { alignSelf: 'flex-start', backgroundColor: glass.tint, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13, marginTop: 15 },
+  editButtonText: { color: palette.accent, fontSize: 12, fontWeight: '800' },
   editActions: { flexDirection: 'row', gap: 9, marginTop: 15 },
-  saveButton: { backgroundColor: '#A3E635', borderRadius: 9, paddingVertical: 11, paddingHorizontal: 14 },
+  saveButton: { backgroundColor: palette.accent, borderRadius: 9, paddingVertical: 11, paddingHorizontal: 14 },
   saveButtonText: { color: '#10130B', fontSize: 12, fontWeight: '900' },
-  cancelButton: { backgroundColor: '#303541', borderRadius: 9, paddingVertical: 11, paddingHorizontal: 14 },
+  cancelButton: { backgroundColor: glass.fillRaised, borderRadius: 9, paddingVertical: 11, paddingHorizontal: 14 },
   cancelButtonText: { color: '#FFFFFF', fontSize: 12, fontWeight: '800' },
-  deleteButton: { alignSelf: 'flex-start', backgroundColor: '#302027', borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13, marginTop: 15 },
+  deleteButton: { alignSelf: 'flex-start', backgroundColor: glass.danger, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13, marginTop: 15 },
   deleteText: { color: '#FCA5A5', fontSize: 12, fontWeight: '800' },
   footer: { color: '#626979', textAlign: 'center', fontSize: 12, lineHeight: 19, marginTop: 20 },
-});
+}));
+
+export default function WorkoutHistoryScreenGated() {
+  return (
+    <FocusGate>
+      <WorkoutHistoryScreen />
+    </FocusGate>
+  );
+}

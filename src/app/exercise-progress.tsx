@@ -9,15 +9,17 @@ import {
     Text,
     View,
 } from 'react-native';
+import { glass } from '../constants/glassTheme';
+import { FocusGate } from '../components/ui/FocusGate';
+import { palette, themedStyles } from '../constants/themes';
 
 const HISTORY_STORAGE_KEY = '@fittrack_ai_workout_history_v1';
 
-const BG = '#0B0D12';
-const CARD = '#151922';
-const LIME = '#A3E635';
+const BG = 'transparent';
+const CARD = glass.fill;
 const TEXT = '#F4F6FA';
 const MUTED = '#9AA3B2';
-const BORDER = '#292F3B';
+const BORDER = glass.edge;
 
 type WorkoutSet = {
   weight: string;
@@ -106,7 +108,7 @@ function getFilledSets(exercises: Exercise[]) {
   return completedSets.length > 0 ? completedSets : filledSets;
 }
 
-export default function ExerciseProgressScreen() {
+function ExerciseProgressScreen() {
   const router = useRouter();
 
   const [history, setHistory] = useState<WorkoutHistoryEntry[]>([]);
@@ -315,7 +317,7 @@ export default function ExerciseProgressScreen() {
           <View style={styles.centerCard}>
             <ActivityIndicator
               size="large"
-              color={LIME}
+              color={palette.accent}
             />
 
             <Text style={styles.mutedText}>
@@ -609,7 +611,7 @@ export default function ExerciseProgressScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: {
     flex: 1,
     backgroundColor: BG,
@@ -633,13 +635,13 @@ const styles = StyleSheet.create({
   },
 
   backText: {
-    color: LIME,
+    color: palette.accent,
     fontSize: 15,
     fontWeight: '700',
   },
 
   eyebrow: {
-    color: LIME,
+    color: palette.accent,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 2,
@@ -668,16 +670,16 @@ const styles = StyleSheet.create({
   },
 
   card: {
-    backgroundColor: CARD,
+    backgroundColor: CARD, ...glass.web,
     borderRadius: 18,
     padding: 16,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: BORDER, ...glass.lit,
     gap: 12,
   },
 
   centerCard: {
-    backgroundColor: CARD,
+    backgroundColor: CARD, ...glass.web,
     borderRadius: 18,
     padding: 24,
     alignItems: 'center',
@@ -716,14 +718,14 @@ const styles = StyleSheet.create({
     borderRadius: 22,
     paddingHorizontal: 14,
     paddingVertical: 10,
-    backgroundColor: CARD,
+    backgroundColor: CARD, ...glass.web,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: BORDER, ...glass.lit,
   },
 
   chipSelected: {
-    backgroundColor: LIME,
-    borderColor: LIME,
+    backgroundColor: palette.accent,
+    borderColor: palette.accent,
   },
 
   chipText: {
@@ -745,13 +747,13 @@ const styles = StyleSheet.create({
   statBox: {
     flex: 1,
     minWidth: 0,
-    backgroundColor: '#0F1219',
+    backgroundColor: glass.fillInset,
     borderRadius: 12,
     padding: 10,
   },
 
   statValue: {
-    color: LIME,
+    color: palette.accent,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -772,14 +774,14 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 12,
     borderRadius: 12,
-    backgroundColor: CARD,
+    backgroundColor: CARD, ...glass.web,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: BORDER, ...glass.lit,
   },
 
   metricButtonSelected: {
-    backgroundColor: '#26351B',
-    borderColor: LIME,
+    backgroundColor: glass.tint,
+    borderColor: palette.accent,
   },
 
   metricText: {
@@ -789,7 +791,7 @@ const styles = StyleSheet.create({
   },
 
   metricTextSelected: {
-    color: LIME,
+    color: palette.accent,
   },
 
   singleResult: {
@@ -799,7 +801,7 @@ const styles = StyleSheet.create({
   },
 
   singleValue: {
-    color: LIME,
+    color: palette.accent,
     fontSize: 36,
     fontWeight: '900',
   },
@@ -831,14 +833,14 @@ const styles = StyleSheet.create({
     width: '70%',
     maxWidth: 32,
     justifyContent: 'flex-end',
-    backgroundColor: '#202633',
+    backgroundColor: glass.fillRaised,
     borderRadius: 8,
     overflow: 'hidden',
   },
 
   bar: {
     width: '100%',
-    backgroundColor: LIME,
+    backgroundColor: palette.accent,
     borderRadius: 8,
   },
 
@@ -855,9 +857,9 @@ const styles = StyleSheet.create({
     gap: 12,
     padding: 14,
     borderRadius: 14,
-    backgroundColor: CARD,
+    backgroundColor: CARD, ...glass.web,
     borderWidth: 1,
-    borderColor: BORDER,
+    borderColor: BORDER, ...glass.lit,
   },
 
   sessionInfo: {
@@ -876,7 +878,7 @@ const styles = StyleSheet.create({
   },
 
   volumeValue: {
-    color: LIME,
+    color: palette.accent,
     fontSize: 14,
     fontWeight: '800',
   },
@@ -889,7 +891,7 @@ const styles = StyleSheet.create({
 
   primaryButton: {
     alignItems: 'center',
-    backgroundColor: LIME,
+    backgroundColor: palette.accent,
     borderRadius: 12,
     paddingVertical: 12,
     paddingHorizontal: 16,
@@ -900,4 +902,12 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     fontSize: 14,
   },
-});
+}));
+
+export default function ExerciseProgressScreenGated() {
+  return (
+    <FocusGate>
+      <ExerciseProgressScreen />
+    </FocusGate>
+  );
+}

@@ -1,5 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useRouter } from 'expo-router';
+import { VideoView, useVideoPlayer } from 'expo-video';
 import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
@@ -15,6 +16,48 @@ import {
   View,
 } from 'react-native';
 import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
+import exerciseCatalogue from '../data/exerciseCatalogue.json';
+import { glass } from '../constants/glassTheme';
+import { FocusGate } from '../components/ui/FocusGate';
+import { palette, themedStyles } from '../constants/themes';
+
+// Public ImageKit delivery endpoint. No private API key belongs in this app.
+const IMAGEKIT_ENDPOINT = 'https://ik.imagekit.io/rexy';
+
+type RemoteExerciseMedia = { still: string; clip: string };
+function getExerciseMediaById(id: string): RemoteExerciseMedia {
+  const safeId = String(id ?? '').trim();
+  return {
+    still: safeId ? `${IMAGEKIT_ENDPOINT}/fittrack-exercises/still/${safeId}.webp` : '',
+    clip: safeId ? `${IMAGEKIT_ENDPOINT}/fittrack-exercises/clip/${safeId}.mp4` : '',
+  };
+}
+
+// A failed/missing remote thumbnail should never break the exercise list.
+function ExerciseListThumbnail({ uri }: { uri: string }) {
+  const [failed, setFailed] = useState(!uri);
+
+  useEffect(() => {
+    setFailed(!uri);
+  }, [uri]);
+
+  if (failed || !uri) {
+    return (
+      <View style={styles.exerciseOptionImageFallback}>
+        <Text style={styles.exerciseOptionImageFallbackText}>FIT</Text>
+      </View>
+    );
+  }
+
+  return (
+    <Image
+      source={{ uri }}
+      style={styles.exerciseOptionImage}
+      resizeMode="cover"
+      onError={() => setFailed(true)}
+    />
+  );
+}
 
 type WorkoutSet = {
   weight: string;
@@ -27,7 +70,75 @@ type Exercise = {
   name: string;
   muscle: string;
   sets: WorkoutSet[];
+  catalogueId?: string;
+  equipment?: string;
+  description?: string;
+  instructions?: string[];
 };
+
+type CatalogueExercise = {
+  id: string;
+  name: string;
+  bodyPart: string;
+  equipment: string;
+  target: string;
+  secondaryMuscles?: string[];
+  category?: string;
+  description?: string;
+  instructions?: string[];
+};
+
+const CATALOGUE_MUSCLE_MAP: Record<string, string> = {
+  chest: 'Chest', pectorals: 'Chest',
+  triceps: 'Triceps', 'upper arms': 'Biceps', biceps: 'Biceps',
+  back: 'Back', lats: 'Back', traps: 'Back',
+  shoulders: 'Shoulders', delts: 'Shoulders',
+  waist: 'Abs', abs: 'Abs', core: 'Abs',
+  'upper legs': 'Legs', 'lower legs': 'Legs', quads: 'Legs',
+  glutes: 'Legs', hamstrings: 'Legs', calves: 'Legs',
+  cardio: 'Legs', neck: 'Shoulders', 'lower arms': 'Biceps',
+  'upper back': 'Back', spine: 'Back', 'levator scapulae': 'Shoulders',
+  'serratus anterior': 'Chest', forearms: 'Biceps', abductors: 'Legs',
+  adductors: 'Legs', 'cardiovascular system': 'Legs', 'full body': 'Legs',
+};
+
+function catalogueMuscle(item: CatalogueExercise): string {
+  const candidates = [item.target, item.bodyPart];
+  for (const candidate of candidates) {
+    const key = String(candidate ?? '').toLowerCase().trim();
+    if (CATALOGUE_MUSCLE_MAP[key]) return CATALOGUE_MUSCLE_MAP[key];
+  }
+  return 'Back';
+}
+
+function ExerciseDemoVideo({ source, label }: { source: string; label: string }) {
+  const player = useVideoPlayer(source, (instance) => {
+    // Muted playback is the most reliable option for autoplay on mobile/web.
+    instance.muted = true;
+    instance.loop = true;
+  });
+
+  // Start playback after the player has been created, and stop it when this
+  // card unmounts so off-screen exercise cards do not keep playing forever.
+  useEffect(() => {
+    player.muted = true;
+    player.loop = true;
+    player.play();
+    return () => {
+      player.pause();
+    };
+  }, [player, source]);
+
+  return (
+    <VideoView
+      player={player}
+      style={styles.exerciseDemoVideo}
+      contentFit="contain"
+      nativeControls={false}
+      accessibilityLabel={`${label} demonstration video`}
+    />
+  );
+}
 
 type DayPlan = Record<string, string[]>;
 
@@ -38,14 +149,14 @@ const HISTORY_STORAGE_KEY = '@fittrack_ai_workout_history_v1';
 /** Per-exercise media registry. Add entries only after the files exist. */
 type ExerciseMedia = { anatomy?: ImageSourcePropType; demo?: ImageSourcePropType };
 const EXERCISE_MEDIA: Record<string, ExerciseMedia> = {
-  'Barbell Bench Press': {
+  'barbell bench press': {
     anatomy: require('../../assets/exercises/barbell-bench-press-muscles.webp'),
     demo: require('../../assets/exercises/barbell-bench-press-demo.gif'),
     // Uncomment after adding assets/exercises/barbell-bench-press.gif:
     // demo: require('../../assets/exercises/barbell-bench-press.gif'),
   },
-  // Example for each additional exercise (copy and update the exact name):
-  // 'Lat Pulldown': {
+  // Example for each additional exercise (copy the exact catalogue name, lowercase):
+  // 'cable one arm lat pulldown': {
   //   anatomy: require('../../assets/exercises/lat-pulldown.webp'),
   //   demo: require('../../assets/exercises/lat-pulldown.gif'),
   // },
@@ -91,154 +202,41 @@ const DEFAULT_PLAN: DayPlan = {
   Sunday: [],
 };
 
-const CORE_EXERCISES: { name: string; muscle: string }[] = [
-  // Chest
-  { name: 'Barbell Bench Press', muscle: 'Chest' }, { name: 'Paused Barbell Bench Press', muscle: 'Chest' },
-  { name: 'Close-Grip Bench Press', muscle: 'Chest' }, { name: 'Wide-Grip Bench Press', muscle: 'Chest' },
-  { name: 'Incline Barbell Bench Press', muscle: 'Chest' }, { name: 'Decline Barbell Bench Press', muscle: 'Chest' },
-  { name: 'Dumbbell Bench Press', muscle: 'Chest' }, { name: 'Incline Dumbbell Press', muscle: 'Chest' },
-  { name: 'Decline Dumbbell Press', muscle: 'Chest' }, { name: 'Neutral-Grip Dumbbell Press', muscle: 'Chest' },
-  { name: 'Dumbbell Squeeze Press', muscle: 'Chest' }, { name: 'Dumbbell Floor Press', muscle: 'Chest' },
-  { name: 'Machine Chest Press', muscle: 'Chest' }, { name: 'Incline Plate-Loaded Chest Press', muscle: 'Chest' },
-  { name: 'Iso-Lateral Chest Press', muscle: 'Chest' }, { name: 'Smith Machine Bench Press', muscle: 'Chest' },
-  { name: 'Smith Machine Incline Press', muscle: 'Chest' }, { name: 'Push-Up', muscle: 'Chest' },
-  { name: 'Wide Push-Up', muscle: 'Chest' }, { name: 'Close-Grip Push-Up', muscle: 'Chest' },
-  { name: 'Decline Push-Up', muscle: 'Chest' }, { name: 'Incline Push-Up', muscle: 'Chest' },
-  { name: 'Weighted Push-Up', muscle: 'Chest' }, { name: 'Ring Push-Up', muscle: 'Chest' },
-  { name: 'Cable Chest Fly', muscle: 'Chest' }, { name: 'High-to-Low Cable Fly', muscle: 'Chest' },
-  { name: 'Low-to-High Cable Fly', muscle: 'Chest' }, { name: 'Single-Arm Cable Fly', muscle: 'Chest' },
-  { name: 'Pec Deck Fly', muscle: 'Chest' }, { name: 'Dumbbell Fly', muscle: 'Chest' },
-  { name: 'Incline Dumbbell Fly', muscle: 'Chest' }, { name: 'Cable Crossover', muscle: 'Chest' },
-  { name: 'Chest Dip', muscle: 'Chest' }, { name: 'Assisted Chest Dip', muscle: 'Chest' },
-  // Triceps
-  { name: 'Triceps Rope Pushdown', muscle: 'Triceps' }, { name: 'Straight-Bar Triceps Pushdown', muscle: 'Triceps' },
-  { name: 'V-Bar Triceps Pushdown', muscle: 'Triceps' }, { name: 'Reverse-Grip Triceps Pushdown', muscle: 'Triceps' },
-  { name: 'Single-Arm Cable Pushdown', muscle: 'Triceps' }, { name: 'Overhead Triceps Extension', muscle: 'Triceps' },
-  { name: 'Dumbbell Overhead Triceps Extension', muscle: 'Triceps' }, { name: 'Cable Overhead Triceps Extension', muscle: 'Triceps' },
-  { name: 'Dumbbell Skull Crusher', muscle: 'Triceps' }, { name: 'EZ-Bar Skull Crusher', muscle: 'Triceps' },
-  { name: 'Lying Triceps Extension', muscle: 'Triceps' }, { name: 'Seated Dip Machine', muscle: 'Triceps' },
-  { name: 'Bench Dip', muscle: 'Triceps' }, { name: 'Close-Grip Push-Up', muscle: 'Triceps' },
-  { name: 'Close-Grip Bench Press', muscle: 'Triceps' }, { name: 'Diamond Push-Up', muscle: 'Triceps' },
-  { name: 'Tate Press', muscle: 'Triceps' }, { name: 'JM Press', muscle: 'Triceps' },
-  { name: 'Single-Arm Reverse-Grip Pushdown', muscle: 'Triceps' }, { name: 'Cable Kickback', muscle: 'Triceps' },
-  // Back
-  { name: 'Lat Pulldown', muscle: 'Back' }, { name: 'Wide-Grip Lat Pulldown', muscle: 'Back' },
-  { name: 'Close-Grip Lat Pulldown', muscle: 'Back' }, { name: 'Neutral-Grip Lat Pulldown', muscle: 'Back' },
-  { name: 'Reverse-Grip Lat Pulldown', muscle: 'Back' }, { name: 'Single-Arm Lat Pulldown', muscle: 'Back' },
-  { name: 'Straight-Arm Pulldown', muscle: 'Back' }, { name: 'Assisted Pull-Up', muscle: 'Back' },
-  { name: 'Pull-Up', muscle: 'Back' }, { name: 'Chin-Up', muscle: 'Back' }, { name: 'Neutral-Grip Pull-Up', muscle: 'Back' },
-  { name: 'Seated Cable Row', muscle: 'Back' }, { name: 'Close-Grip Seated Cable Row', muscle: 'Back' },
-  { name: 'Wide-Grip Seated Cable Row', muscle: 'Back' }, { name: 'Single-Arm Cable Row', muscle: 'Back' },
-  { name: 'T-Bar Row', muscle: 'Back' }, { name: 'Chest-Supported Row', muscle: 'Back' },
-  { name: 'Barbell Bent-Over Row', muscle: 'Back' }, { name: 'Underhand Barbell Row', muscle: 'Back' },
-  { name: 'Pendlay Row', muscle: 'Back' }, { name: 'Dumbbell Row', muscle: 'Back' },
-  { name: 'Single-Arm Dumbbell Row', muscle: 'Back' }, { name: 'Machine Row', muscle: 'Back' },
-  { name: 'Iso-Lateral Row', muscle: 'Back' }, { name: 'Smith Machine Row', muscle: 'Back' },
-  { name: 'Inverted Row', muscle: 'Back' }, { name: 'Meadows Row', muscle: 'Back' },
-  { name: '45° Back Extension', muscle: 'Back' }, { name: 'Reverse Hyperextension', muscle: 'Back' },
-  { name: 'Rack Pull', muscle: 'Back' }, { name: 'Deadlift', muscle: 'Back' },
-  // Biceps
-  { name: 'Dumbbell Biceps Curl', muscle: 'Biceps' }, { name: 'Alternating Dumbbell Curl', muscle: 'Biceps' },
-  { name: 'Hammer Curl', muscle: 'Biceps' }, { name: 'Cross-Body Hammer Curl', muscle: 'Biceps' },
-  { name: 'Incline Dumbbell Curl', muscle: 'Biceps' }, { name: 'Concentration Curl', muscle: 'Biceps' },
-  { name: 'Preacher Curl', muscle: 'Biceps' }, { name: 'EZ-Bar Preacher Curl', muscle: 'Biceps' },
-  { name: 'Barbell Curl', muscle: 'Biceps' }, { name: 'EZ-Bar Curl', muscle: 'Biceps' },
-  { name: 'Reverse Curl', muscle: 'Biceps' }, { name: 'Cable Biceps Curl', muscle: 'Biceps' },
-  { name: 'Straight-Bar Cable Curl', muscle: 'Biceps' }, { name: 'Rope Cable Curl', muscle: 'Biceps' },
-  { name: 'Single-Arm Cable Curl', muscle: 'Biceps' }, { name: 'Bayesian Cable Curl', muscle: 'Biceps' },
-  { name: 'Spider Curl', muscle: 'Biceps' }, { name: 'Zottman Curl', muscle: 'Biceps' },
-  { name: 'Machine Biceps Curl', muscle: 'Biceps' }, { name: 'Drag Curl', muscle: 'Biceps' },
-  // Shoulders
-  { name: 'Dumbbell Shoulder Press', muscle: 'Shoulders' }, { name: 'Seated Dumbbell Shoulder Press', muscle: 'Shoulders' },
-  { name: 'Standing Dumbbell Shoulder Press', muscle: 'Shoulders' }, { name: 'Arnold Press', muscle: 'Shoulders' },
-  { name: 'Barbell Overhead Press', muscle: 'Shoulders' }, { name: 'Seated Barbell Press', muscle: 'Shoulders' },
-  { name: 'Behind-the-Neck Press', muscle: 'Shoulders' }, { name: 'Shoulder Press Machine', muscle: 'Shoulders' },
-  { name: 'Smith Machine Shoulder Press', muscle: 'Shoulders' }, { name: 'Landmine Press', muscle: 'Shoulders' },
-  { name: 'Dumbbell Lateral Raise', muscle: 'Shoulders' }, { name: 'Cable Lateral Raise', muscle: 'Shoulders' },
-  { name: 'Single-Arm Cable Lateral Raise', muscle: 'Shoulders' }, { name: 'Lateral Raise Machine', muscle: 'Shoulders' },
-  { name: 'Lean-Away Lateral Raise', muscle: 'Shoulders' }, { name: 'Front Raise', muscle: 'Shoulders' },
-  { name: 'Dumbbell Front Raise', muscle: 'Shoulders' }, { name: 'Cable Front Raise', muscle: 'Shoulders' },
-  { name: 'Plate Front Raise', muscle: 'Shoulders' }, { name: 'Rear Delt Fly', muscle: 'Shoulders' },
-  { name: 'Reverse Pec Deck', muscle: 'Shoulders' }, { name: 'Bent-Over Dumbbell Reverse Fly', muscle: 'Shoulders' },
-  { name: 'Cable Rear Delt Fly', muscle: 'Shoulders' }, { name: 'Face Pull', muscle: 'Shoulders' },
-  { name: 'Upright Row', muscle: 'Shoulders' }, { name: 'Cable Upright Row', muscle: 'Shoulders' },
-  { name: 'Dumbbell Shrug', muscle: 'Shoulders' }, { name: 'Barbell Shrug', muscle: 'Shoulders' },
-  // Abs
-  { name: 'Abdominal Crunch Machine', muscle: 'Abs' }, { name: 'Cable Crunch', muscle: 'Abs' },
-  { name: 'Kneeling Cable Crunch', muscle: 'Abs' }, { name: 'Decline Sit-Up', muscle: 'Abs' },
-  { name: 'Sit-Up', muscle: 'Abs' }, { name: 'Crunch', muscle: 'Abs' }, { name: 'Reverse Crunch', muscle: 'Abs' },
-  { name: 'Bicycle Crunch', muscle: 'Abs' }, { name: 'Russian Twist', muscle: 'Abs' },
-  { name: 'Weighted Russian Twist', muscle: 'Abs' }, { name: 'Plank', muscle: 'Abs' },
-  { name: 'Side Plank', muscle: 'Abs' }, { name: 'Plank Shoulder Tap', muscle: 'Abs' },
-  { name: 'Hanging Knee Raise', muscle: 'Abs' }, { name: 'Hanging Leg Raise', muscle: 'Abs' },
-  { name: 'Captain’s Chair Knee Raise', muscle: 'Abs' }, { name: 'Lying Leg Raise', muscle: 'Abs' },
-  { name: 'V-Up', muscle: 'Abs' }, { name: 'Dead Bug', muscle: 'Abs' }, { name: 'Bird Dog', muscle: 'Abs' },
-  { name: 'Ab Wheel Rollout', muscle: 'Abs' }, { name: 'Stability Ball Crunch', muscle: 'Abs' },
-  { name: 'Mountain Climber', muscle: 'Abs' }, { name: 'Hollow Body Hold', muscle: 'Abs' },
-  { name: 'Pallof Press', muscle: 'Abs' }, { name: 'Wood Chop', muscle: 'Abs' },
-  // Legs
-  { name: 'Barbell Squat', muscle: 'Legs' }, { name: 'High-Bar Back Squat', muscle: 'Legs' },
-  { name: 'Low-Bar Back Squat', muscle: 'Legs' }, { name: 'Front Squat', muscle: 'Legs' },
-  { name: 'Goblet Squat', muscle: 'Legs' }, { name: 'Box Squat', muscle: 'Legs' },
-  { name: 'Pause Squat', muscle: 'Legs' }, { name: 'Smith Machine Squat', muscle: 'Legs' },
-  { name: 'Hack Squat', muscle: 'Legs' }, { name: 'Pendulum Squat', muscle: 'Legs' },
-  { name: 'Leg Press', muscle: 'Legs' }, { name: 'Single-Leg Leg Press', muscle: 'Legs' },
-  { name: 'Bulgarian Split Squat', muscle: 'Legs' }, { name: 'Walking Lunge', muscle: 'Legs' },
-  { name: 'Reverse Lunge', muscle: 'Legs' }, { name: 'Forward Lunge', muscle: 'Legs' },
-  { name: 'Dumbbell Step-Up', muscle: 'Legs' }, { name: 'Split Squat', muscle: 'Legs' },
-  { name: 'Romanian Deadlift', muscle: 'Legs' }, { name: 'Dumbbell Romanian Deadlift', muscle: 'Legs' },
-  { name: 'Stiff-Leg Deadlift', muscle: 'Legs' }, { name: 'Single-Leg Romanian Deadlift', muscle: 'Legs' },
-  { name: 'Leg Curl', muscle: 'Legs' }, { name: 'Seated Leg Curl', muscle: 'Legs' },
-  { name: 'Lying Leg Curl', muscle: 'Legs' }, { name: 'Standing Single-Leg Curl', muscle: 'Legs' },
-  { name: 'Leg Extension', muscle: 'Legs' }, { name: 'Single-Leg Extension', muscle: 'Legs' },
-  { name: 'Hip Thrust', muscle: 'Legs' }, { name: 'Barbell Hip Thrust', muscle: 'Legs' },
-  { name: 'Glute Bridge', muscle: 'Legs' }, { name: 'Single-Leg Glute Bridge', muscle: 'Legs' },
-  { name: 'Cable Pull-Through', muscle: 'Legs' }, { name: 'Cable Kickback', muscle: 'Legs' },
-  { name: 'Hip Abduction Machine', muscle: 'Legs' }, { name: 'Hip Adduction Machine', muscle: 'Legs' },
-  { name: 'Standing Calf Raise', muscle: 'Legs' }, { name: 'Seated Calf Raise', muscle: 'Legs' },
-  { name: 'Leg Press Calf Raise', muscle: 'Legs' }, { name: 'Donkey Calf Raise', muscle: 'Legs' },
-  { name: 'Sled Push', muscle: 'Legs' }, { name: 'Sled Pull', muscle: 'Legs' },
-  { name: 'Kettlebell Swing', muscle: 'Legs' }, { name: 'Farmer’s Carry', muscle: 'Legs' },
-];
+// Exercise names, equipment and muscle groups now come only from the
+// catalogue (browse/*.md -> data/exerciseCatalogue.json), exactly as spelled there.
 
-// Additional common variations expand the searchable library while keeping
-// the muscle-group planner and existing saved workout data compatible.
-const EXERCISE_VARIATIONS: { name: string; muscle: string }[] = [
-  ...['Chest'].flatMap((muscle) => ['Barbell', 'Dumbbell', 'Machine', 'Cable', 'Smith Machine'].flatMap((equipment) =>
-    ['Flat Press', 'Incline Press', 'Decline Press', 'Single-Arm Press', 'Squeeze Press', 'Pullover'].map((movement) => ({ name: `${equipment} ${movement}`, muscle })) )),
-  ...['Triceps'].flatMap((muscle) => ['Rope', 'Straight Bar', 'EZ-Bar', 'Dumbbell', 'Cable', 'Machine'].flatMap((equipment) =>
-    ['Overhead Extension', 'Kickback', 'Lying Extension', 'Close-Grip Press', 'Reverse-Grip Pushdown', 'Single-Arm Extension'].map((movement) => ({ name: `${equipment} ${movement}`, muscle })) )),
-  ...['Back'].flatMap((muscle) => ['Wide-Grip', 'Close-Grip', 'Neutral-Grip', 'Reverse-Grip', 'Single-Arm', 'Underhand'].flatMap((grip) =>
-    ['Pulldown', 'Cable Row', 'Machine Row', 'Dumbbell Row', 'Barbell Row', 'Pullover'].map((movement) => ({ name: `${grip} ${movement}`, muscle })) )),
-  ...['Biceps'].flatMap((muscle) => ['Standing', 'Seated', 'Incline', 'Preacher', 'Cable', 'Machine'].flatMap((setup) =>
-    ['Dumbbell Curl', 'Hammer Curl', 'Reverse Curl', 'Concentration Curl', 'Alternating Curl', 'Spider Curl'].map((movement) => ({ name: `${setup} ${movement}`, muscle })) )),
-  ...['Shoulders'].flatMap((muscle) => ['Dumbbell', 'Cable', 'Machine', 'Barbell', 'Plate', 'Kettlebell'].flatMap((equipment) =>
-    ['Lateral Raise', 'Front Raise', 'Rear Delt Fly', 'Shoulder Press', 'Upright Row', 'Shrug'].map((movement) => ({ name: `${equipment} ${movement}`, muscle })) )),
-  ...['Abs'].flatMap((muscle) => ['Weighted', 'Decline', 'Cable', 'Machine', 'Stability Ball', 'Bodyweight'].flatMap((setup) =>
-    ['Crunch', 'Sit-Up', 'Leg Raise', 'Reverse Crunch', 'Russian Twist', 'Knee Raise'].map((movement) => ({ name: `${setup} ${movement}`, muscle })) )),
-  ...['Legs'].flatMap((muscle) => ['Barbell', 'Dumbbell', 'Smith Machine', 'Machine', 'Single-Leg', 'Bodyweight'].flatMap((equipment) =>
-    ['Squat', 'Lunge', 'Step-Up', 'Romanian Deadlift', 'Calf Raise', 'Glute Bridge', 'Hip Thrust', 'Good Morning', 'Split Squat', 'Deadlift'].map((movement) => ({ name: `${equipment} ${movement}`, muscle })) )),
-];
+// Punctuation/case-insensitive key, only used to match saved workouts and search.
+function exerciseNameKey(name: string): string {
+  return String(name ?? '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+}
 
-const EXTRA_EXERCISE_VARIATIONS: { name: string; muscle: string }[] = [
-  ...['Chest'].flatMap((muscle) => ['Paused', 'Tempo', 'Alternating', 'Unilateral', 'Resistance-Band', 'Landmine'].flatMap((style) =>
-    ['Bench Press', 'Incline Press', 'Floor Press', 'Chest Fly', 'Pullover'].map((movement) => ({ name: `${style} ${movement}`, muscle })) )),
-  ...['Triceps'].flatMap((muscle) => ['Seated', 'Standing', 'Lying', 'Cross-Body', 'Unilateral', 'Resistance-Band'].flatMap((style) =>
-    ['Overhead Extension', 'Triceps Extension', 'Pushdown', 'Kickback', 'Skull Crusher'].map((movement) => ({ name: `${style} ${movement}`, muscle })) )),
-  ...['Back'].flatMap((muscle) => ['Chest-Supported', 'Seal', 'Meadows', 'Pendlay', 'Landmine', 'Resistance-Band'].flatMap((style) =>
-    ['Row', 'High Row', 'Low Row', 'Pulldown', 'Pullover'].map((movement) => ({ name: `${style} ${movement}`, muscle })) )),
-  ...['Biceps'].flatMap((muscle) => ['Alternating', 'Cross-Body', 'Bayesian', '21s', 'Cheat', 'Resistance-Band'].flatMap((style) =>
-    ['Biceps Curl', 'Hammer Curl', 'Reverse Curl', 'Cable Curl', 'Preacher Curl'].map((movement) => ({ name: `${style} ${movement}`, muscle })) )),
-  ...['Shoulders'].flatMap((muscle) => ['Seated', 'Standing', 'Lean-Away', 'Partial', 'Alternating', 'Resistance-Band'].flatMap((style) =>
-    ['Lateral Raise', 'Front Raise', 'Rear Delt Raise', 'Shoulder Press', 'External Rotation'].map((movement) => ({ name: `${style} ${movement}`, muscle })) )),
-  ...['Abs'].flatMap((muscle) => ['Hanging', 'Lying', 'Seated', 'Kneeling', 'Weighted', 'Alternating'].flatMap((style) =>
-    ['Knee Raise', 'Leg Raise', 'Crunch', 'Oblique Crunch', 'Toe Touch', 'Flutter Kick'].map((movement) => ({ name: `${style} ${movement}`, muscle })) )),
-  ...['Legs'].flatMap((muscle) => ['Paused', 'Tempo', 'Deficit', 'Elevated-Heel', 'Wide-Stance', 'Narrow-Stance', 'Resistance-Band'].flatMap((style) =>
-    ['Squat', 'Deadlift', 'Lunge', 'Leg Curl', 'Calf Raise', 'Good Morning', 'Hip Hinge'].map((movement) => ({ name: `${style} ${movement}`, muscle })) )),
-];
+const CATALOGUE_EXERCISES = (exerciseCatalogue as CatalogueExercise[])
+  .filter(
+    (item) =>
+      item != null &&
+      typeof item.name === 'string' &&
+      item.name.trim().length > 0
+  )
+  .map((item) => ({
+    name: item.name.trim(),
+    muscle: catalogueMuscle(item),
+    catalogueId: String(item.id ?? '').padStart(4, '0'),
+    equipment: item.equipment,
+    description: item.description,
+    instructions: item.instructions,
+  }));
+function resolveCatalogueId(exercise: Exercise): string | undefined {
+  if (exercise.catalogueId) return String(exercise.catalogueId).padStart(4, '0');
+  const match = CATALOGUE_EXERCISES.find(
+    (item) => exerciseNameKey(item.name) === exerciseNameKey(exercise.name) && item.muscle === exercise.muscle
+  );
+  return match?.catalogueId;
+}
 
 const EXERCISE_LIBRARY = Array.from(
-  new Map([...CORE_EXERCISES, ...EXERCISE_VARIATIONS, ...EXTRA_EXERCISE_VARIATIONS].map((item) => [`${item.muscle}:${item.name.toLowerCase()}`, item])).values()
+  new Map(
+    CATALOGUE_EXERCISES.map((item) => [`${item.muscle}:${exerciseNameKey(item.name)}`, item])
+  ).values()
 );
 
 // Main and assisting muscles shown on every exercise card. These are
@@ -266,11 +264,17 @@ function getMuscleTargets(name: string, group: string): { name: string; role: st
   return result;
 }
 
-function createExercise(name: string, muscle: string): Exercise {
+function createExercise(name: string, muscle: string, catalogueItem?: (typeof CATALOGUE_EXERCISES)[number]): Exercise {
   return {
     id: `${Date.now()}-${Math.random()}`,
     name,
     muscle,
+    ...(catalogueItem ? {
+      catalogueId: catalogueItem.catalogueId,
+      equipment: catalogueItem.equipment,
+      description: catalogueItem.description,
+      instructions: catalogueItem.instructions,
+    } : {}),
     sets: Array.from({ length: 3 }, () => ({
       weight: '0',
       reps: '10',
@@ -362,7 +366,7 @@ function MuscleMap({ group, exerciseName }: MuscleMapProps) {
   );
 }
 
-export default function WorkoutScreen() {
+function WorkoutScreen() {
   const router = useRouter();
   const [plan, setPlan] = useState<DayPlan>(DEFAULT_PLAN);
   const [selectedDay, setSelectedDay] = useState<string>(getTodayName());
@@ -493,7 +497,7 @@ export default function WorkoutScreen() {
     () =>
       EXERCISE_LIBRARY.filter((item) =>
         selectedMuscles.includes(item.muscle) &&
-        item.name.toLowerCase().includes(exerciseSearch.trim().toLowerCase())
+        exerciseNameKey(item.name).includes(exerciseNameKey(exerciseSearch))
       ),
     [selectedMuscles, exerciseSearch]
   );
@@ -517,9 +521,12 @@ export default function WorkoutScreen() {
   }
 
   function addExercise(name: string, muscle: string) {
+    const catalogueItem = CATALOGUE_EXERCISES.find(
+      (item) => exerciseNameKey(item.name) === exerciseNameKey(name) && item.muscle === muscle
+    );
     updateCurrentSession((current) => [
       ...current,
-      createExercise(name, muscle),
+      createExercise(name, muscle, catalogueItem),
     ]);
     setShowExerciseList(false);
   }
@@ -824,7 +831,7 @@ export default function WorkoutScreen() {
 
       {loadingPlan && (
         <View style={styles.loadingCard}>
-          <ActivityIndicator color="#A3E635" />
+          <ActivityIndicator color={palette.accent} />
           <Text style={styles.loadingText}>Loading your saved plan...</Text>
         </View>
       )}
@@ -860,29 +867,39 @@ export default function WorkoutScreen() {
           </View>
 
           <View style={styles.exerciseMediaRow}>
-            <View style={styles.exerciseMediaCard}>
-              <Text style={styles.exerciseMediaTitle}>MUSCLE ANATOMY</Text>
-              {EXERCISE_MEDIA[exercise.name]?.anatomy ? (
-                <Image source={EXERCISE_MEDIA[exercise.name].anatomy!} style={styles.exerciseAnatomyImage} resizeMode="contain" accessibilityLabel={`${exercise.name} muscle anatomy`} />
-              ) : (
-                <View style={styles.mediaFallback}>
-                  <Text style={styles.mediaFallbackTitle}>Anatomy image needed</Text>
-                  <Text style={styles.mediaFallbackText}>Add a matching .webp file and registry entry.</Text>
-                </View>
-              )}
-            </View>
-            <View style={styles.exerciseMediaCard}>
+            <View style={[styles.exerciseMediaCard, styles.exerciseDemoFullWidth]}>
               <Text style={styles.exerciseMediaTitle}>EXERCISE DEMONSTRATION</Text>
-              {EXERCISE_MEDIA[exercise.name]?.demo ? (
+              {(resolveCatalogueId(exercise) && getExerciseMediaById(resolveCatalogueId(exercise)!).clip) ? (
+                <ExerciseDemoVideo
+                  source={getExerciseMediaById(resolveCatalogueId(exercise)!).clip}
+                  label={exercise.name}
+                />
+              ) : EXERCISE_MEDIA[exercise.name]?.demo ? (
                 <Image source={EXERCISE_MEDIA[exercise.name].demo!} style={styles.exerciseDemoGif} resizeMode="contain" accessibilityLabel={`${exercise.name} demonstration GIF`} />
               ) : (
                 <View style={styles.mediaFallback}>
-                  <Text style={styles.mediaFallbackTitle}>Demo GIF needed</Text>
-                  <Text style={styles.mediaFallbackText}>Add a matching .gif file and registry entry.</Text>
+                  <Text style={styles.mediaFallbackTitle}>No demo available</Text>
+                  <Text style={styles.mediaFallbackText}>This exercise has no catalogue video.</Text>
                 </View>
               )}
             </View>
           </View>
+          {(exercise.equipment || exercise.description || (exercise.instructions?.length ?? 0) > 0) && (
+            <View style={styles.muscleTargetPanel}>
+              <Text style={styles.musclePanelTitle}>EXERCISE GUIDE</Text>
+              {exercise.equipment ? <Text style={styles.description}>Equipment: {exercise.equipment}</Text> : null}
+              {exercise.description ? <Text style={styles.description}>{exercise.description}</Text> : null}
+              {exercise.instructions?.length ? (
+                <View style={{ marginTop: 8 }}>
+                  {exercise.instructions.map((instruction, index) => (
+                    <Text key={`${exercise.id}-instruction-${index}`} style={styles.description}>
+                      {index + 1}. {instruction}
+                    </Text>
+                  ))}
+                </View>
+              ) : null}
+            </View>
+          )}
 
           <View style={styles.muscleTargetPanel}>
             <Text style={styles.musclePanelTitle}>MUSCLES WORKED</Text>
@@ -923,6 +940,7 @@ export default function WorkoutScreen() {
                 }
                 keyboardType="decimal-pad"
                 selectTextOnFocus
+                selectionColor={palette.accent}
                 accessibilityLabel={`Set ${setIndex + 1} weight in kg`}
               />
               <TextInput
@@ -933,6 +951,7 @@ export default function WorkoutScreen() {
                 }
                 keyboardType="number-pad"
                 selectTextOnFocus
+                selectionColor={palette.accent}
                 accessibilityLabel={`Set ${setIndex + 1} repetitions`}
               />
               <TouchableOpacity
@@ -999,12 +1018,21 @@ export default function WorkoutScreen() {
               No exercises are available for this plan.
             </Text>
           ) : (
-            availableExercises.map((item) => (
-              <TouchableOpacity
-                key={item.name}
-                style={styles.exerciseOption}
-                onPress={() => addExercise(item.name, item.muscle)}
+            availableExercises.map((item, index) => (
+    <TouchableOpacity
+      key={`${item.muscle}:${item.name}:${index}`}
+      style={styles.exerciseOption}
+      onPress={() => addExercise(item.name, item.muscle)}
               >
+                <ExerciseListThumbnail
+  uri={getExerciseMediaById(
+    CATALOGUE_EXERCISES.find(
+      (catalogueItem) =>
+        exerciseNameKey(catalogueItem.name) === exerciseNameKey(item.name) &&
+        catalogueItem.muscle === item.muscle
+    )?.catalogueId ?? ''
+  ).still}
+/>
                 <View style={styles.optionTextContainer}>
                   <Text style={styles.exerciseOptionText}>{item.name}</Text>
                   <Text style={styles.optionMuscle}>{item.muscle}</Text>
@@ -1037,21 +1065,21 @@ export default function WorkoutScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const styles = themedStyles(() => ({
   screen: {
     flex: 1,
-    backgroundColor: '#0B0D12',
+    backgroundColor: 'transparent',
   },
   container: {
     padding: 20,
     paddingTop: 55,
-    paddingBottom: 120,
+    paddingBottom: 220,
     maxWidth: 760,
     width: '100%',
     alignSelf: 'center',
   },
   eyebrow: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 11,
     fontWeight: '800',
     letterSpacing: 2,
@@ -1070,24 +1098,24 @@ const styles = StyleSheet.create({
   },
   historyButton: {
     alignSelf: 'flex-start',
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#536D28',
+    borderColor: glass.tintEdge,
     borderRadius: 11,
     paddingVertical: 10,
     paddingHorizontal: 14,
     marginBottom: 16,
   },
   historyButtonText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 13,
     fontWeight: '800',
   },
     progressButton: {
     alignSelf: 'flex-start',
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#536D28',
+    borderColor: glass.tintEdge,
     borderRadius: 11,
     paddingVertical: 10,
     paddingHorizontal: 14,
@@ -1095,7 +1123,7 @@ const styles = StyleSheet.create({
     marginTop: -8,
   },
   progressButtonText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 13,
     fontWeight: '800',
   },
@@ -1108,17 +1136,22 @@ const styles = StyleSheet.create({
   dayButton: {
     flexGrow: 1,
     minWidth: 72,
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#282C36',
+    borderColor: glass.edge, ...glass.lit,
     borderRadius: 12,
     paddingVertical: 11,
     paddingHorizontal: 8,
     alignItems: 'center',
   },
   dayButtonActive: {
-    backgroundColor: '#A3E635',
-    borderColor: '#A3E635',
+    backgroundColor: palette.alpha(0.92),
+    borderColor: palette.accentLight,
+    shadowColor: palette.accent,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.22,
+    shadowRadius: 9,
+    elevation: 3,
   },
   dayShort: {
     color: '#FFFFFF',
@@ -1135,10 +1168,15 @@ const styles = StyleSheet.create({
     color: '#10130B',
   },
   planCard: {
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#282C36',
-    borderRadius: 18,
+    borderColor: glass.edge, ...glass.lit,
+    borderRadius: 20,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    elevation: 6,
     padding: 18,
     marginBottom: 18,
   },
@@ -1166,17 +1204,17 @@ const styles = StyleSheet.create({
   editButton: {
     paddingVertical: 9,
     paddingHorizontal: 12,
-    backgroundColor: '#292F20',
+    backgroundColor: palette.alpha(0.12),
     borderRadius: 9,
   },
   editButtonText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 12,
     fontWeight: '800',
   },
   editor: {
     borderTopWidth: 1,
-    borderTopColor: '#282C36',
+    borderTopColor: glass.edge,
     marginTop: 16,
     paddingTop: 15,
   },
@@ -1199,15 +1237,15 @@ const styles = StyleSheet.create({
   },
   chip: {
     borderWidth: 1,
-    borderColor: '#3A404D',
-    backgroundColor: '#10131A',
+    borderColor: 'rgba(255, 255, 255, 0.18)',
+    backgroundColor: glass.fillInset,
     borderRadius: 20,
     paddingVertical: 9,
     paddingHorizontal: 12,
   },
   chipActive: {
-    borderColor: '#A3E635',
-    backgroundColor: '#27351A',
+    borderColor: palette.accent,
+    backgroundColor: palette.alpha(0.16),
   },
   chipText: {
     color: '#C3C7D1',
@@ -1215,7 +1253,7 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   chipTextActive: {
-    color: '#C8F58C',
+    color: palette.accentLight,
   },
   saveStatus: {
     color: '#858B99',
@@ -1229,13 +1267,13 @@ const styles = StyleSheet.create({
     marginTop: 12,
   },
   musclePill: {
-    backgroundColor: '#252B1D',
+    backgroundColor: palette.alpha(0.10),
     borderRadius: 20,
     paddingVertical: 7,
     paddingHorizontal: 11,
   },
   musclePillText: {
-    color: '#C8F58C',
+    color: palette.accentLight,
     fontSize: 11,
     fontWeight: '700',
   },
@@ -1243,10 +1281,15 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-around',
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#282C36',
-    borderRadius: 18,
+    borderColor: glass.edge, ...glass.lit,
+    borderRadius: 20,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    elevation: 6,
     paddingVertical: 20,
     marginBottom: 22,
   },
@@ -1255,7 +1298,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   summaryNumber: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 21,
     fontWeight: '800',
   },
@@ -1267,13 +1310,13 @@ const styles = StyleSheet.create({
   divider: {
     width: 1,
     height: 35,
-    backgroundColor: '#343945',
+    backgroundColor: glass.fillRaised,
   },
   loadingCard: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderRadius: 14,
     padding: 18,
     marginBottom: 18,
@@ -1284,10 +1327,15 @@ const styles = StyleSheet.create({
   },
   emptyCard: {
     alignItems: 'center',
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#282C36',
-    borderRadius: 18,
+    borderColor: glass.edge, ...glass.lit,
+    borderRadius: 20,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    elevation: 6,
     padding: 24,
     marginBottom: 20,
   },
@@ -1296,10 +1344,15 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   exerciseCard: {
-    backgroundColor: '#171A22',
+    backgroundColor: glass.fill, ...glass.web,
     borderWidth: 1,
-    borderColor: '#282C36',
-    borderRadius: 18,
+    borderColor: glass.edge, ...glass.lit,
+    borderRadius: 20,
+    shadowColor: '#000000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.22,
+    shadowRadius: 18,
+    elevation: 6,
     padding: 16,
     marginBottom: 16,
   },
@@ -1307,7 +1360,7 @@ const styles = StyleSheet.create({
     color: '#858B99', fontSize: 9, fontWeight: '800', letterSpacing: 1.1,
     textAlign: 'center', paddingBottom: 10,
   },
-  anatomyWrap: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: '#0B0D12', borderRadius: 12, padding: 8, marginBottom: 12, borderWidth: 1, borderColor: '#252B36' },
+  anatomyWrap: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-around', backgroundColor: glass.fillInset, borderRadius: 12, padding: 8, marginBottom: 12, borderWidth: 1, borderColor: glass.edge },
   anatomyFigure: { flex: 1, alignItems: 'center' },
   anatomyLabel: { color: '#8D98A9', fontSize: 9, fontWeight: '900', letterSpacing: 1.4 },
   anatomyLegend: { position: 'absolute', bottom: 5, right: 8, flexDirection: 'row', alignItems: 'center', gap: 5 },
@@ -1316,30 +1369,30 @@ const styles = StyleSheet.create({
   legendDotBase: { width: 7, height: 7, borderRadius: 4, backgroundColor: '#C7D0DC', marginLeft: 5 },
   legendText: { color: '#8D98A9', fontSize: 8 },
   muscleMiniDiagram: { width: 30, height: 34, alignItems: 'center', justifyContent: 'center' },
-  muscleMiniBody: { width: 14, height: 28, borderRadius: 7, backgroundColor: '#AAB6C5', borderWidth: 1, borderColor: '#637184' },
+  muscleMiniBody: { width: 14, height: 28, borderRadius: 7, backgroundColor: '#AAB6C5', borderWidth: 1, borderColor: glass.edge },
   muscleMiniHighlight: { position: 'absolute', top: 8, width: 17, height: 7, borderRadius: 5, backgroundColor: '#F05252' },
   muscleTargetPanel: {
-    backgroundColor: '#10131A', borderRadius: 13, padding: 12, marginBottom: 16,
-    borderWidth: 1, borderColor: '#292E39',
+    backgroundColor: glass.fillInset, borderRadius: 13, padding: 12, marginBottom: 16,
+    borderWidth: 1, borderColor: glass.edge,
   },
   musclePanelTitle: { color: '#FFFFFF', fontSize: 11, fontWeight: '900', letterSpacing: 1.2 },
   musclePanelSubtitle: { color: '#858B99', fontSize: 11, marginTop: 4, marginBottom: 10 },
   muscleTargetGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   muscleTargetItem: {
-    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: '#191D26',
+    flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: 'rgba(255, 255, 255, 0.055)',
     borderRadius: 10, padding: 8, minWidth: '47%', flexGrow: 1, flexBasis: '47%',
-    borderWidth: 1, borderColor: '#292E39',
+    borderWidth: 1, borderColor: glass.edge,
   },
   muscleIconBox: {
-    width: 38, height: 38, borderRadius: 9, backgroundColor: '#242A35',
+    width: 38, height: 38, borderRadius: 9, backgroundColor: glass.fillRaised,
     alignItems: 'center', justifyContent: 'center',
   },
-  muscleIconBoxPrimary: { backgroundColor: '#29381B', borderWidth: 1, borderColor: '#536D28' },
+  muscleIconBoxPrimary: { backgroundColor: palette.alpha(0.13), borderWidth: 1, borderColor: glass.tintEdge },
   muscleIcon: { fontSize: 21 },
   muscleTargetText: { flex: 1 },
   muscleTargetName: { color: '#FFFFFF', fontSize: 11, fontWeight: '700' },
   muscleTargetRole: { color: '#858B99', fontSize: 9, fontWeight: '800', marginTop: 3, letterSpacing: 0.7 },
-  primaryRole: { color: '#A3E635' },
+  primaryRole: { color: palette.accent },
   exerciseHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',
@@ -1351,7 +1404,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   exerciseNumber: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 10,
     fontWeight: '800',
     letterSpacing: 1.2,
@@ -1365,7 +1418,7 @@ const styles = StyleSheet.create({
   removeButton: {
     paddingVertical: 7,
     paddingHorizontal: 10,
-    backgroundColor: '#29202A',
+    backgroundColor: glass.danger,
     borderRadius: 8,
   },
   removeText: {
@@ -1374,17 +1427,19 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   exerciseMediaRow: { flexDirection: 'row', gap: 10, marginTop: 12, marginBottom: 12 },
-  exerciseMediaCard: { flex: 1, minWidth: 0, backgroundColor: '#10131A', borderWidth: 1, borderColor: '#252B36', borderRadius: 12, padding: 8 },
-  exerciseMediaTitle: { color: '#A3E635', fontSize: 9, fontWeight: '900', letterSpacing: 1, marginBottom: 7 },
+  exerciseMediaCard: { flex: 1, minWidth: 0, backgroundColor: glass.fillInset, borderWidth: 1, borderColor: glass.edge, borderRadius: 12, padding: 8 },
+  exerciseDemoFullWidth: { flex: 1, width: '100%' },
+  exerciseMediaTitle: { color: palette.accent, fontSize: 9, fontWeight: '900', letterSpacing: 1, marginBottom: 7 },
   exerciseAnatomyImage: { width: '100%', height: 190 },
   exerciseDemoGif: { width: '100%', height: 190 },
-  mediaFallback: { height: 190, alignItems: 'center', justifyContent: 'center', padding: 10, borderRadius: 8, backgroundColor: '#0B0D12', borderWidth: 1, borderColor: '#252B36' },
+  exerciseDemoVideo: { width: '100%', height: 190, backgroundColor: glass.fillInset, borderRadius: 8 },
+  mediaFallback: { height: 190, alignItems: 'center', justifyContent: 'center', padding: 10, borderRadius: 8, backgroundColor: glass.fillInset, borderWidth: 1, borderColor: glass.edge },
   mediaFallbackTitle: { color: '#C7D0DC', fontSize: 12, fontWeight: '800', textAlign: 'center', marginBottom: 5 },
   mediaFallbackText: { color: '#8D98A9', fontSize: 10, textAlign: 'center', lineHeight: 15 },
   exerciseGifContainer: {
     width: '100%',
     aspectRatio: 16 / 9,
-    backgroundColor: '#151922',
+    backgroundColor: glass.fill, ...glass.web,
     borderRadius: 12,
     overflow: 'hidden',
     marginTop: 12,
@@ -1417,15 +1472,15 @@ const styles = StyleSheet.create({
   setRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#10131A',
+    backgroundColor: glass.fillInset,
     borderRadius: 10,
     paddingVertical: 8,
     marginBottom: 7,
   },
   completedSetRow: {
     borderWidth: 1,
-    borderColor: '#536D28',
-    backgroundColor: '#1B2515',
+    borderColor: glass.tintEdge,
+    backgroundColor: glass.tint,
   },
   setNumber: {
     color: '#FFFFFF',
@@ -1436,7 +1491,7 @@ const styles = StyleSheet.create({
   numberInput: {
     flex: 1,
     color: '#FFFFFF',
-    backgroundColor: '#222630',
+    backgroundColor: 'rgba(255, 255, 255, 0.09)',
     borderRadius: 8,
     textAlign: 'center',
     paddingVertical: 9,
@@ -1452,10 +1507,10 @@ const styles = StyleSheet.create({
     marginHorizontal: 5,
     paddingVertical: 8,
     borderRadius: 8,
-    backgroundColor: '#292D37',
+    backgroundColor: 'rgba(255, 255, 255, 0.10)',
   },
   checkButtonCompleted: {
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.accent,
   },
   checkText: {
     color: '#FFFFFF',
@@ -1472,12 +1527,19 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   addSetText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 13,
     fontWeight: '700',
   },
   addExerciseButton: {
-    backgroundColor: '#A3E635',
+    backgroundColor: palette.alpha(0.94),
+    borderWidth: 1,
+    borderColor: palette.accentLight,
+    shadowColor: palette.accent,
+    shadowOffset: { width: 0, height: 5 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 4,
     borderRadius: 14,
     padding: 17,
     alignItems: 'center',
@@ -1489,9 +1551,9 @@ const styles = StyleSheet.create({
     fontWeight: '900',
   },
   exerciseSearchInput: {
-    backgroundColor: '#0B0D12',
+    backgroundColor: glass.fillInset,
     borderWidth: 1,
-    borderColor: '#343946',
+    borderColor: 'rgba(255, 255, 255, 0.16)',
     borderRadius: 10,
     color: '#FFFFFF',
     paddingHorizontal: 13,
@@ -1501,19 +1563,46 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   exerciseCount: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 12,
     fontWeight: '700',
     marginBottom: 8,
   },
   exerciseOption: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
+  flexDirection: 'row',
+  justifyContent: 'flex-start',
+  alignItems: 'center',
+  width: '100%',
+  minHeight: 72,
+  paddingVertical: 10,
+  paddingHorizontal: 12,
+  gap: 12,
+  borderBottomWidth: 1,
+  borderBottomColor: glass.edge,
+},
+  exerciseOptionImage: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: glass.fillRaised,
+    marginRight: 12,
+  },
+  exerciseOptionImageFallback: {
+    width: 48,
+    height: 48,
+    borderRadius: 8,
+    backgroundColor: glass.fillRaised,
+    borderWidth: 1,
+    borderColor: glass.edge,
+    marginRight: 12,
     alignItems: 'center',
-    paddingVertical: 13,
-    paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#282C36',
+    justifyContent: 'center',
+  },
+  exerciseOptionImageFallbackText: {
+    color: palette.accent,
+    fontSize: 10,
+    fontWeight: '900',
+    letterSpacing: 1,
   },
   optionTextContainer: {
     flex: 1,
@@ -1523,12 +1612,12 @@ const styles = StyleSheet.create({
     fontSize: 14,
   },
   optionMuscle: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 11,
     marginTop: 4,
   },
   optionPlus: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 23,
     fontWeight: '700',
     marginLeft: 12,
@@ -1543,16 +1632,16 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   finishButton: {
-    backgroundColor: '#252B1D',
+    backgroundColor: palette.alpha(0.10),
     borderWidth: 1,
-    borderColor: '#A3E635',
+    borderColor: palette.accent,
     borderRadius: 14,
     padding: 17,
     alignItems: 'center',
     marginTop: 14,
   },
   finishButtonText: {
-    color: '#A3E635',
+    color: palette.accent,
     fontSize: 15,
     fontWeight: '800',
   },
@@ -1563,4 +1652,12 @@ const styles = StyleSheet.create({
     lineHeight: 19,
     marginTop: 28,
   },
-});
+}));
+
+export default function WorkoutScreenGated() {
+  return (
+    <FocusGate>
+      <WorkoutScreen />
+    </FocusGate>
+  );
+}
