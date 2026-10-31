@@ -46,7 +46,7 @@ export const glass = {
   /** Card-level surface. */
   fill: 'rgba(255,255,255,0.07)',
   /** Controls that sit on top of a card: inputs, chips, small buttons. */
-  fillRaised: 'rgba(255,255,255,0.11)',
+  fillRaised: 'rgba(255,255,255,0.08)',
   /** Recessed wells: search fields, media placeholders, stat tiles. */
   fillInset: 'rgba(0,0,0,0.30)',
   /** Progress / slider tracks. */

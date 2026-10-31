@@ -61,9 +61,11 @@ function Blur({
 /*  The glass material                                                        */
 /* -------------------------------------------------------------------------- */
 
-type GlassLayersProps = {
+export type GlassLayersProps = {
   radius: number;
   intensity: number;
+  /** Draw the backdrop blur. Turn off for glass that sits inside other glass. */
+  blur?: boolean;
   /** Colour wash laid over the blur. */
   wash?: string;
   /** Draw the lit rim. */
@@ -81,15 +83,16 @@ type GlassLayersProps = {
  *   5. specular line along the top edge
  *   6. rim — brighter on the top/left, as if lit from above
  */
-function GlassLayers({
+export function GlassLayers({
   radius,
   intensity,
+  blur = true,
   wash = 'rgba(12,14,22,0.34)',
   rim = true,
 }: GlassLayersProps) {
   return (
     <>
-      <Blur intensity={intensity} style={StyleSheet.absoluteFill} />
+      {blur ? <Blur intensity={intensity} style={StyleSheet.absoluteFill} /> : null}
 
       <View
         pointerEvents="none"
@@ -197,6 +200,14 @@ export function GlassBackground() {
   const k = theme.intensity;
   const [c1, c2, c3, c4] = theme.orbs;
 
+  // Size the lights from a phone-sized reference. On a wide desktop window,
+  // sizing them from the full width makes them overlap into a flat grey haze;
+  // capping keeps each one a distinct pool of colour.
+  const spread = Math.min(width, 520);
+
+  // Wide windows have a lot of empty middle, so add two more lights there.
+  const wide = width > 700;
+
   // Layers are oversized so drifting never reveals an edge.
   const pad = 60;
   const w = width + pad * 2;
@@ -243,20 +254,29 @@ export function GlassBackground() {
           <Defs>
             {orbGradient('orb1', c1, 0.15)}
             {orbGradient('orb2', c2, 0.13)}
+            {orbGradient('orb5', c3, 0.10)}
           </Defs>
 
           <Circle
             cx={pad + width * 0.92}
             cy={pad + height * 0.04}
-            r={width * 0.85}
+            r={spread * 0.85}
             fill="url(#orb1)"
           />
           <Circle
             cx={pad + width * 0.02}
             cy={pad + height * 0.5}
-            r={width * 0.7}
+            r={spread * 0.7}
             fill="url(#orb2)"
           />
+          {wide ? (
+            <Circle
+              cx={pad + width * 0.55}
+              cy={pad + height * 0.1}
+              r={spread * 0.6}
+              fill="url(#orb5)"
+            />
+          ) : null}
         </Svg>
       </Animated.View>
 
@@ -265,20 +285,29 @@ export function GlassBackground() {
           <Defs>
             {orbGradient('orb3', c3, 0.13)}
             {orbGradient('orb4', c4, 0.07)}
+            {orbGradient('orb6', c1, 0.09)}
           </Defs>
 
           <Circle
             cx={pad + width * 0.15}
             cy={pad + height * 0.97}
-            r={width * 0.9}
+            r={spread * 0.9}
             fill="url(#orb3)"
           />
           <Circle
             cx={pad + width * 0.95}
             cy={pad + height * 0.72}
-            r={width * 0.55}
+            r={spread * 0.55}
             fill="url(#orb4)"
           />
+          {wide ? (
+            <Circle
+              cx={pad + width * 0.45}
+              cy={pad + height * 0.88}
+              r={spread * 0.6}
+              fill="url(#orb6)"
+            />
+          ) : null}
         </Svg>
       </Animated.View>
     </View>
@@ -363,7 +392,7 @@ export function GlassButton({
       <GlassLayers
         radius={r}
         intensity={45}
-        wash={tinted ? palette.alpha(0.22) : 'rgba(255,255,255,0.06)'}
+        wash={tinted ? palette.alpha(0.42) : 'rgba(255,255,255,0.06)'}
       />
 
       <Text
