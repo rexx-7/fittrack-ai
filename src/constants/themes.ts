@@ -112,6 +112,12 @@ function hexToRgb(hex: string): [number, number, number] {
   ];
 }
 
+/** A hex colour at a given opacity, e.g. withAlpha('#A78BFA', 0.4). Pure. */
+export function withAlpha(hex: string, opacity: number): string {
+  const [r, g, b] = hexToRgb(hex);
+  return `rgba(${r},${g},${b},${opacity})`;
+}
+
 function lighten(hex: string, amount: number): string {
   const [r, g, b] = hexToRgb(hex).map((c) =>
     Math.round(c + (255 - c) * amount),
@@ -123,17 +129,34 @@ function lighten(hex: string, amount: number): string {
  * Live palette. Read it at render time (never cache it in a module-level
  * constant) so that switching theme takes effect without a reload.
  */
-export const palette = {
-  id: DEFAULT_THEME_ID as string,
-  accent: '#A3E635',
-  accentLight: '#C8F58C',
-  rgb: [163, 230, 53] as [number, number, number],
+type Palette = {
+  id: string;
+  accent: string;
+  accentLight: string;
+  rgb: [number, number, number];
   /** The accent at a given opacity, e.g. palette.alpha(0.16). */
-  alpha(opacity: number): string {
-    const [r, g, b] = palette.rgb;
-    return `rgba(${r},${g},${b},${opacity})`;
-  },
+  alpha(opacity: number): string;
 };
+
+// Kept on globalThis so there is only ever ONE palette, even if this module
+// gets evaluated twice (Fast Refresh can do that). Two copies would let some
+// components keep painting a previous theme's accent.
+const globalScope = globalThis as unknown as { __glassPalette?: Palette };
+
+if (!globalScope.__glassPalette) {
+  globalScope.__glassPalette = {
+    id: DEFAULT_THEME_ID as string,
+    accent: '#A3E635',
+    accentLight: '#C8F58C',
+    rgb: [163, 230, 53],
+    alpha(opacity: number): string {
+      const [r, g, b] = this.rgb;
+      return `rgba(${r},${g},${b},${opacity})`;
+    },
+  };
+}
+
+export const palette: Palette = globalScope.__glassPalette;
 
 export function applyTheme(id: string) {
   const theme = getTheme(id);

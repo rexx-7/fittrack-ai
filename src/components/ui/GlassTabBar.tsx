@@ -1,6 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { memo, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Animated,
   Keyboard,
   LayoutChangeEvent,
   PanResponder,
@@ -8,11 +7,17 @@ import {
   StyleSheet,
   Text,
   View,
+  ViewStyle,
 } from 'react-native';
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
-import { palette } from '../../constants/themes';
+import { withAlpha } from '../../constants/themes';
 import { GlassBar, GlassLayers } from './Glass';
 import { useGlassTheme } from './GlassThemeProvider';
 
@@ -29,7 +34,17 @@ import { useGlassTheme } from './GlassThemeProvider';
 /** Set to false for an icon-only bar like Instagram's. */
 const SHOW_LABELS = true;
 
-const ND = Platform.OS !== 'web';
+// Springs run on the UI thread (Reanimated), so they stay smooth at the
+// display's full refresh rate — 120Hz on ProMotion — even if JS is busy.
+const FIRM = { stiffness: 420, damping: 30, mass: 1 }; // chasing a finger
+const SOFT = { stiffness: 260, damping: 20, mass: 1 }; // settling, a little overshoot
+const PRESS_IN = { stiffness: 300, damping: 18, mass: 1 };
+const PRESS_OUT = { stiffness: 300, damping: 16, mass: 1 };
+
+const BAR_SWELL = 0.055; // bar grows 5.5% while touched
+const LENS_SWELL = 0.14; // lens grows 14%
+const LENS_GLOW = 0.14; // lens brightens
+
 const BAR_HEIGHT = 68;
 const BAR_MARGIN = 16;
 const PAD = 6;
@@ -81,7 +96,7 @@ export function tabMath(barWidth: number, count: number) {
 /*  Icons — outline when idle, filled when under the lens                     */
 /* -------------------------------------------------------------------------- */
 
-function TabIcon({
+const TabIcon = memo(function TabIcon({
   name,
   color,
   filled,
@@ -144,7 +159,7 @@ function TabIcon({
       )}
     </Svg>
   );
-}
+});
 
 /* -------------------------------------------------------------------------- */
 /*  The bar                                                                   */
@@ -154,15 +169,15 @@ function TabIcon({
 // package isn't a direct dependency of this project.
 export function GlassTabBar({ state, descriptors, navigation }: any) {
   const insets = useSafeAreaInsets();
-  useGlassTheme(); // re-render when the theme changes
+  const { theme } = useGlassTheme(); // also re-renders the bar on theme change
 
   const [barWidth, setBarWidth] = useState(0);
   const [hover, setHover] = useState<number | null>(null);
   const [keyboardUp, setKeyboardUp] = useState(false);
 
   const barRef = useRef<any>(null);
-  const x = useRef(new Animated.Value(0)).current; // lens left edge
-  const press = useRef(new Animated.Value(0)).current; // 0 rest → 1 touched
+  const x = useSharedValue(0); // lens left edge
+  const press = useSharedValue(0); // 0 rest → 1 touched
 
   const dragging = useRef(false);
   const placed = useRef(false);
@@ -200,23 +215,13 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
     setHover(v);
   };
 
-  const springLens = (to: number, soft = false) =>
-    Animated.spring(x, {
-      toValue: to,
-      stiffness: soft ? 260 : 420,
-      damping: soft ? 20 : 30,
-      mass: 1,
-      useNativeDriver: ND,
-    }).start();
+  const springLens = (to: number, soft = false) => {
+    x.value = withSpring(to, soft ? SOFT : FIRM);
+  };
 
-  const springPress = (to: number) =>
-    Animated.spring(press, {
-      toValue: to,
-      stiffness: 300,
-      damping: to === 1 ? 18 : 16,
-      mass: 1,
-      useNativeDriver: ND,
-    }).start();
+  const springPress = (to: number) => {
+    press.value = withSpring(to, to === 1 ? PRESS_IN : PRESS_OUT);
+  };
 
   // Keep the lens on the focused tab (initial placement, resize, or when
   // navigation happens some other way).
@@ -226,7 +231,7 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
     const to = tabMath(barWidth, count).slotX(focusedIdx);
 
     if (!placed.current) {
-      x.setValue(to);
+      x.value = to;
       placed.current = true;
     } else {
       springLens(to, true);
@@ -236,18 +241,6 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
     setHoverBoth(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [barWidth, focusedIdx, count]);
-
-  // While dragging, highlight whichever tab the lens is over.
-  useEffect(() => {
-    const id = x.addListener(({ value }) => {
-      if (!dragging.current) return;
-
-      const i = latest.current.math.nearest(value);
-      if (i !== hoverRef.current) setHoverBoth(i);
-    });
-
-    return () => x.removeListener(id);
-  }, [x]);
 
   // Hide while the keyboard is up (native only).
   useEffect(() => {
@@ -290,6 +283,10 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
     const m = latest.current.math;
     targetX.current = m.targetFromLocal(pageX - barLeft.current);
     springLens(targetX.current);
+
+    // Highlight whichever tab the lens is over.
+    const i = m.nearest(targetX.current);
+    if (i !== hoverRef.current) setHoverBoth(i);
   };
 
   const finish = () => {
@@ -352,81 +349,92 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
     });
   };
 
+  const barStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: 1 + BAR_SWELL * press.value }],
+  }));
+  const lensStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: x.value }, { scale: 1 + LENS_SWELL * press.value }],
+  }));
+  const glowStyle = useAnimatedStyle(() => ({
+    opacity: LENS_GLOW * press.value,
+  }));
+
   if (keyboardUp) return null;
 
   const bottom = Platform.OS === 'web' ? 14 : Math.max(insets.bottom - 8, 14);
   const shown = hover ?? focusedIdx;
 
-  const barScale = press.interpolate({ inputRange: [0, 1], outputRange: [1, 1.055] });
-  const lensScale = press.interpolate({ inputRange: [0, 1], outputRange: [1, 1.14] });
-  const lensGlow = press.interpolate({ inputRange: [0, 1], outputRange: [0, 0.14] });
+  // Stop the browser from treating a horizontal drag as a page gesture.
+  const webTouch: ViewStyle | null =
+    Platform.OS === 'web'
+      ? ({ touchAction: 'none', userSelect: 'none' } as unknown as ViewStyle)
+      : null;
 
   return (
     <View pointerEvents="box-none" style={[styles.root, { bottom }]}>
-      <Animated.View
+      <View
         ref={barRef}
         onLayout={onLayout}
-        style={[styles.bar, { transform: [{ scale: barScale }] }]}
+        style={[styles.bar, webTouch]}
         {...pan.panHandlers}
       >
-        <GlassBar radius={34} />
+        <Animated.View
+          pointerEvents="none"
+          style={[StyleSheet.absoluteFill, barStyle]}
+        >
+          <GlassBar radius={34} />
 
-        {barWidth > 0 ? (
-          <Animated.View
-            pointerEvents="none"
-            style={[
-              styles.lens,
-              {
-                width: math.lensWidth,
-                transform: [{ translateX: x }, { scale: lensScale }],
-              },
-            ]}
-          >
-            <GlassLayers
-              radius={LENS_HEIGHT / 2}
-              intensity={0}
-              blur={false}
-              wash="rgba(255,255,255,0.12)"
-            />
-            <View
-              pointerEvents="none"
-              style={[StyleSheet.absoluteFill, { backgroundColor: palette.alpha(0.12) }]}
-            />
+          {barWidth > 0 ? (
             <Animated.View
               pointerEvents="none"
-              style={[StyleSheet.absoluteFill, { backgroundColor: '#FFFFFF', opacity: lensGlow }]}
-            />
-          </Animated.View>
-        ) : null}
-
-        <View pointerEvents="none" style={styles.row}>
-          {visible.map((tab, i) => {
-            const active = i === shown;
-            const color = active ? ACTIVE : INACTIVE;
-            const label =
-              descriptors[tab.route.key]?.options?.title ?? tab.fallback;
-
-            return (
+              style={[styles.lens, { width: math.lensWidth }, lensStyle]}
+            >
+              <GlassLayers
+                radius={LENS_HEIGHT / 2}
+                intensity={0}
+                blur={false}
+                wash="rgba(255,255,255,0.12)"
+              />
               <View
-                key={tab.name}
-                accessible
-                accessibilityRole="tab"
-                accessibilityLabel={label}
-                accessibilityState={{ selected: i === focusedIdx }}
-                onAccessibilityTap={() => commit(i)}
-                style={[styles.slot, { width: math.slot }]}
-              >
-                <TabIcon name={tab.icon} color={color} filled={active} />
-                {SHOW_LABELS ? (
-                  <Text style={[styles.label, { color }]} numberOfLines={1}>
-                    {label}
-                  </Text>
-                ) : null}
-              </View>
-            );
-          })}
-        </View>
-      </Animated.View>
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.accent, 0.12) }]}
+              />
+              <Animated.View
+                pointerEvents="none"
+                style={[StyleSheet.absoluteFill, { backgroundColor: '#FFFFFF' }, glowStyle]}
+              />
+            </Animated.View>
+          ) : null}
+
+          <View pointerEvents="none" style={styles.row}>
+            {visible.map((tab, i) => {
+              const active = i === shown;
+              const color = active ? ACTIVE : INACTIVE;
+              const label =
+                descriptors[tab.route.key]?.options?.title ?? tab.fallback;
+
+              return (
+                <View
+                  key={tab.name}
+                  accessible
+                  accessibilityRole="tab"
+                  accessibilityLabel={label}
+                  accessibilityState={{ selected: i === focusedIdx }}
+                  onAccessibilityTap={() => commit(i)}
+                  style={[styles.slot, { width: math.slot }]}
+                >
+                  <TabIcon name={tab.icon} color={color} filled={active} />
+                  {SHOW_LABELS ? (
+                    <Text style={[styles.label, { color }]} numberOfLines={1}>
+                      {label}
+                    </Text>
+                  ) : null}
+                </View>
+              );
+            })}
+            </View>
+        </Animated.View>
+      </View>
     </View>
   );
 }

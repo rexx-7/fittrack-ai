@@ -44,11 +44,11 @@ export const glassTheme = {
  */
 export const glass = {
   /** Card-level surface. */
-  fill: 'rgba(255,255,255,0.07)',
+  fill: 'rgba(255,255,255,0.045)',
   /** Controls that sit on top of a card: inputs, chips, small buttons. */
-  fillRaised: 'rgba(255,255,255,0.08)',
+  fillRaised: 'rgba(255,255,255,0.06)',
   /** Recessed wells: search fields, media placeholders, stat tiles. */
-  fillInset: 'rgba(0,0,0,0.30)',
+  fillInset: 'rgba(0,0,0,0.22)',
   /** Progress / slider tracks. */
   track: 'rgba(255,255,255,0.14)',
 
@@ -71,8 +71,8 @@ export const glass = {
    * so the top/left sides override it.
    */
   lit: {
-    borderTopColor: 'rgba(255,255,255,0.32)',
-    borderLeftColor: 'rgba(255,255,255,0.20)',
+    borderTopColor: 'rgba(255,255,255,0.38)',
+    borderLeftColor: 'rgba(255,255,255,0.24)',
   },
 
   /**
@@ -86,4 +86,27 @@ export const glass = {
     },
     default: {},
   }),
+};
+
+/**
+ * How clear the glass is. LOWER numbers = more transparent.
+ * These drive <GlassCard />, <GlassButton /> and the tab bar; the flat
+ * `glass.fill` tokens above drive the cards inside the screens.
+ */
+export const glassMaterial = {
+  /** Dark colour wash laid over the blur (cards, buttons). */
+  wash: 'rgba(12,14,22,0.14)',
+  /** Same, for the floating tab bar. Lower = clearer, but the bar sits over
+   *  scrolling content, so don't go much below ~0.08 or labels get hard to read. */
+  barWash: 'rgba(14,17,26,0.12)',
+  /** Blur strength behind the tab bar (0-100). Lower = clearer. */
+  barBlur: 45,
+  /** White sheen: bright top-left corner → faint bounce light bottom-right. */
+  sheenTop: 0.13,
+  sheenMid: 0.03,
+  sheenBottom: 0.05,
+  /** Darkening toward the bottom edge, for depth. */
+  shadeBottom: 0.1,
+  /** Strength of the accent tint on <GlassButton />. */
+  buttonTint: 0.34,
 };

@@ -17,7 +17,8 @@ import {
 } from 'react-native';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
-import { palette } from '../../constants/themes';
+import { glassMaterial as M } from '../../constants/glassTheme';
+import { withAlpha } from '../../constants/themes';
 import { useGlassTheme } from './GlassThemeProvider';
 
 const IS_WEB = Platform.OS === 'web';
@@ -25,7 +26,7 @@ const IS_WEB = Platform.OS === 'web';
 // iOS gets Apple's own thin-material blur. Everything else uses the dark tint.
 // (Web is handled separately in <Blur /> with CSS backdrop-filter.)
 const NATIVE_TINT: BlurTint =
-  Platform.OS === 'ios' ? 'systemThinMaterialDark' : 'dark';
+  Platform.OS === 'ios' ? 'systemUltraThinMaterialDark' : 'dark';
 
 /* -------------------------------------------------------------------------- */
 /*  Blur                                                                      */
@@ -87,7 +88,7 @@ export function GlassLayers({
   radius,
   intensity,
   blur = true,
-  wash = 'rgba(12,14,22,0.34)',
+  wash = M.wash,
   rim = true,
 }: GlassLayersProps) {
   return (
@@ -102,10 +103,10 @@ export function GlassLayers({
       <LinearGradient
         pointerEvents="none"
         colors={[
-          'rgba(255,255,255,0.15)',
-          'rgba(255,255,255,0.04)',
+          `rgba(255,255,255,${M.sheenTop})`,
+          `rgba(255,255,255,${M.sheenMid})`,
           'rgba(255,255,255,0)',
-          'rgba(255,255,255,0.06)',
+          `rgba(255,255,255,${M.sheenBottom})`,
         ]}
         locations={[0, 0.28, 0.62, 1]}
         start={{ x: 0, y: 0 }}
@@ -115,7 +116,7 @@ export function GlassLayers({
 
       <LinearGradient
         pointerEvents="none"
-        colors={['rgba(0,0,0,0)', 'rgba(0,0,0,0.20)']}
+        colors={['rgba(0,0,0,0)', `rgba(0,0,0,${M.shadeBottom})`]}
         start={{ x: 0.5, y: 0.45 }}
         end={{ x: 0.5, y: 1 }}
         style={StyleSheet.absoluteFill}
@@ -164,8 +165,12 @@ export function GlassBackground() {
   const driftA = useRef(new Animated.Value(0)).current;
   const driftB = useRef(new Animated.Value(0)).current;
 
+  // Native: slow drift on the native driver (no JS per frame).
+  // Web: the same drift is a CSS animation defined in +html.tsx, which runs on
+  // the GPU compositor — a JS-driven loop here would compete with everything
+  // else for the main thread and make 120Hz displays stutter.
   useEffect(() => {
-    const useNativeDriver = !IS_WEB;
+    if (IS_WEB) return;
 
     const makeLoop = (value: Animated.Value, duration: number) =>
       Animated.loop(
@@ -174,13 +179,13 @@ export function GlassBackground() {
             toValue: 1,
             duration,
             easing: Easing.inOut(Easing.sin),
-            useNativeDriver,
+            useNativeDriver: true,
           }),
           Animated.timing(value, {
             toValue: 0,
             duration,
             easing: Easing.inOut(Easing.sin),
-            useNativeDriver,
+            useNativeDriver: true,
           }),
         ]),
       );
@@ -213,16 +218,20 @@ export function GlassBackground() {
   const w = width + pad * 2;
   const h = height + pad * 2;
 
-  const layerStyle = (
-    value: Animated.Value,
-    dx: number,
-    dy: number,
-  ): Animated.WithAnimatedObject<ViewStyle> => ({
+  const layerBase: ViewStyle = {
     position: 'absolute',
     left: -pad,
     top: -pad,
     width: w,
     height: h,
+  };
+
+  const nativeLayer = (
+    value: Animated.Value,
+    dx: number,
+    dy: number,
+  ): Animated.WithAnimatedObject<ViewStyle> => ({
+    ...layerBase,
     transform: [
       { translateX: value.interpolate({ inputRange: [0, 1], outputRange: [-dx, dx] }) },
       { translateY: value.interpolate({ inputRange: [0, 1], outputRange: [dy, -dy] }) },
@@ -238,6 +247,68 @@ export function GlassBackground() {
     </RadialGradient>
   );
 
+  const layerA = (
+    <Svg width={w} height={h}>
+      <Defs>
+        {orbGradient('orb1', c1, 0.15)}
+        {orbGradient('orb2', c2, 0.13)}
+        {orbGradient('orb5', c3, 0.10)}
+      </Defs>
+
+      <Circle
+        cx={pad + width * 0.92}
+        cy={pad + height * 0.04}
+        r={spread * 0.85}
+        fill="url(#orb1)"
+      />
+      <Circle
+        cx={pad + width * 0.02}
+        cy={pad + height * 0.5}
+        r={spread * 0.7}
+        fill="url(#orb2)"
+      />
+      {wide ? (
+        <Circle
+          cx={pad + width * 0.55}
+          cy={pad + height * 0.1}
+          r={spread * 0.6}
+          fill="url(#orb5)"
+        />
+      ) : null}
+    </Svg>
+  );
+
+  const layerB = (
+    <Svg width={w} height={h}>
+      <Defs>
+        {orbGradient('orb3', c3, 0.13)}
+        {orbGradient('orb4', c4, 0.07)}
+        {orbGradient('orb6', c1, 0.09)}
+      </Defs>
+
+      <Circle
+        cx={pad + width * 0.15}
+        cy={pad + height * 0.97}
+        r={spread * 0.9}
+        fill="url(#orb3)"
+      />
+      <Circle
+        cx={pad + width * 0.95}
+        cy={pad + height * 0.72}
+        r={spread * 0.55}
+        fill="url(#orb4)"
+      />
+      {wide ? (
+        <Circle
+          cx={pad + width * 0.45}
+          cy={pad + height * 0.88}
+          r={spread * 0.6}
+          fill="url(#orb6)"
+        />
+      ) : null}
+    </Svg>
+  );
+
   return (
     <View
       pointerEvents="none"
@@ -249,67 +320,21 @@ export function GlassBackground() {
         style={StyleSheet.absoluteFill}
       />
 
-      <Animated.View style={layerStyle(driftA, 34, 24)}>
-        <Svg width={w} height={h}>
-          <Defs>
-            {orbGradient('orb1', c1, 0.15)}
-            {orbGradient('orb2', c2, 0.13)}
-            {orbGradient('orb5', c3, 0.10)}
-          </Defs>
-
-          <Circle
-            cx={pad + width * 0.92}
-            cy={pad + height * 0.04}
-            r={spread * 0.85}
-            fill="url(#orb1)"
-          />
-          <Circle
-            cx={pad + width * 0.02}
-            cy={pad + height * 0.5}
-            r={spread * 0.7}
-            fill="url(#orb2)"
-          />
-          {wide ? (
-            <Circle
-              cx={pad + width * 0.55}
-              cy={pad + height * 0.1}
-              r={spread * 0.6}
-              fill="url(#orb5)"
-            />
-          ) : null}
-        </Svg>
-      </Animated.View>
-
-      <Animated.View style={layerStyle(driftB, 28, 30)}>
-        <Svg width={w} height={h}>
-          <Defs>
-            {orbGradient('orb3', c3, 0.13)}
-            {orbGradient('orb4', c4, 0.07)}
-            {orbGradient('orb6', c1, 0.09)}
-          </Defs>
-
-          <Circle
-            cx={pad + width * 0.15}
-            cy={pad + height * 0.97}
-            r={spread * 0.9}
-            fill="url(#orb3)"
-          />
-          <Circle
-            cx={pad + width * 0.95}
-            cy={pad + height * 0.72}
-            r={spread * 0.55}
-            fill="url(#orb4)"
-          />
-          {wide ? (
-            <Circle
-              cx={pad + width * 0.45}
-              cy={pad + height * 0.88}
-              r={spread * 0.6}
-              fill="url(#orb6)"
-            />
-          ) : null}
-        </Svg>
-      </Animated.View>
+      {IS_WEB ? (
+        <>
+          <View {...({ dataSet: { glassDrift: 'a' } } as any)} style={layerBase}>
+            {layerA}
+          </View>
+          <View {...({ dataSet: { glassDrift: 'b' } } as any)} style={layerBase}>
+            {layerB}
+          </View>
+        </>
+      ) : (
+        <>
+          <Animated.View style={nativeLayer(driftA, 34, 24)}>{layerA}</Animated.View>
+          <Animated.View style={nativeLayer(driftB, 28, 30)}>{layerB}</Animated.View>
+        </>
+      )}
     </View>
   );
 }
@@ -372,6 +397,9 @@ export function GlassButton({
   variant = 'tinted',
 }: GlassButtonProps) {
   const tinted = variant === 'tinted';
+  // Read the accent from React context (not a module-level variable) so the
+  // button is always painted in the theme that is on screen right now.
+  const { theme } = useGlassTheme();
   const flat = StyleSheet.flatten(style) as ViewStyle | undefined;
   const r = typeof flat?.borderRadius === 'number' ? flat.borderRadius : 25;
 
@@ -392,13 +420,13 @@ export function GlassButton({
       <GlassLayers
         radius={r}
         intensity={45}
-        wash={tinted ? palette.alpha(0.42) : 'rgba(255,255,255,0.06)'}
+        wash={tinted ? withAlpha(theme.accent, M.buttonTint) : 'rgba(255,255,255,0.06)'}
       />
 
       <Text
         style={[
           styles.buttonText,
-          tinted ? { color: palette.accent } : styles.buttonTextClear,
+          tinted ? { color: theme.accent } : styles.buttonTextClear,
           textStyle,
         ]}
       >
@@ -414,7 +442,7 @@ export function GlassButton({
 
 export function GlassBar({
   radius = 34,
-  intensity = 75,
+  intensity = M.barBlur,
 }: {
   radius?: number;
   intensity?: number;
@@ -427,7 +455,7 @@ export function GlassBar({
       <GlassLayers
         radius={radius}
         intensity={intensity}
-        wash="rgba(14,17,26,0.55)"
+        wash={M.barWash}
       />
     </View>
   );

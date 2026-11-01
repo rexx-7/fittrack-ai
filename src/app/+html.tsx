@@ -32,6 +32,23 @@ export default function Root({ children }: PropsWithChildren) {
             __html: `
               html, body { background-color: #05060A; }
               body { -webkit-font-smoothing: antialiased; -webkit-tap-highlight-color: transparent; }
+
+              /* Slow drift of the ambient lights. Pure CSS so it runs on the
+                 GPU compositor with no JavaScript per frame (keeps 120Hz
+                 displays smooth for everything else). */
+              @keyframes glass-drift-a {
+                0%, 100% { transform: translate3d(-34px, 24px, 0); }
+                50%      { transform: translate3d(34px, -24px, 0); }
+              }
+              @keyframes glass-drift-b {
+                0%, 100% { transform: translate3d(-28px, 30px, 0); }
+                50%      { transform: translate3d(28px, -30px, 0); }
+              }
+              [data-glass-drift="a"] { animation: glass-drift-a 15s ease-in-out infinite; will-change: transform; }
+              [data-glass-drift="b"] { animation: glass-drift-b 19s ease-in-out infinite; will-change: transform; }
+              @media (prefers-reduced-motion: reduce) {
+                [data-glass-drift] { animation: none; }
+              }
             `,
           }}
         />
