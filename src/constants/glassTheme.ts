@@ -101,6 +101,12 @@ export const glassMaterial = {
   barWash: 'rgba(14,17,26,0.12)',
   /** Blur strength behind the tab bar (0-100). Lower = clearer. */
   barBlur: 45,
+  /**
+   * Android has no real backdrop blur here, so a clear bar would let page
+   * content show straight through behind the icons and labels. Android gets a
+   * denser fill instead. (0 = invisible, 1 = solid.)
+   */
+  barAndroidFill: 'rgba(18,21,30,0.88)',
   /** White sheen: bright top-left corner → faint bounce light bottom-right. */
   sheenTop: 0.13,
   sheenMid: 0.03,

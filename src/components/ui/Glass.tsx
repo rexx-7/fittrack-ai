@@ -447,6 +447,34 @@ export function GlassBar({
   radius?: number;
   intensity?: number;
 }) {
+  if (Platform.OS === 'android') {
+    // Self-contained surface: the fill and a plain, single-colour border live
+    // on the bar itself, so nothing depends on blur or per-side border
+    // colours rendering correctly on Android.
+    return (
+      <View
+        pointerEvents="none"
+        style={[
+          styles.bar,
+          {
+            borderRadius: radius,
+            backgroundColor: M.barAndroidFill,
+            borderWidth: 1,
+            borderColor: 'rgba(255,255,255,0.18)',
+          },
+        ]}
+      >
+        <GlassLayers
+          radius={radius}
+          intensity={0}
+          blur={false}
+          wash="rgba(0,0,0,0)"
+          rim={false}
+        />
+      </View>
+    );
+  }
+
   return (
     <View
       pointerEvents="none"
