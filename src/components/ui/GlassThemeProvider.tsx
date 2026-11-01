@@ -8,7 +8,7 @@ import React, {
   useMemo,
   useState,
 } from 'react';
-import { Platform } from 'react-native';
+import { Platform, View } from 'react-native';
 
 import {
   DEFAULT_THEME_ID,
@@ -33,7 +33,7 @@ const GlassThemeContext = createContext<GlassThemeContextValue>({
   setThemeId: () => {},
 });
 
-/** On web, localStorage is readable synchronously. */
+/** On web, localStorage can be read synchronously. */
 function readSavedThemeSync(): ThemeId | null {
   if (Platform.OS !== 'web') return null;
 
@@ -49,42 +49,58 @@ function readSavedThemeSync(): ThemeId | null {
 const useIsomorphicLayoutEffect =
   typeof window !== 'undefined' ? useLayoutEffect : useEffect;
 
+// How long to wait for async storage before giving up and using the default.
+const STORAGE_TIMEOUT_MS = 1500;
+
+/**
+ * Holds the current theme.
+ *
+ * Nothing theme-dependent is rendered until the saved theme is known. That is
+ * deliberate: a production web deploy ships HTML that was pre-rendered with
+ * the DEFAULT theme, and the browser then "hydrates" it. React does not repaint
+ * mismatched styles during hydration, so whatever hydrated first (Home) could
+ * stay stuck in the default theme while later screens were right. Rendering the
+ * app fresh on the client, after the theme is applied, avoids hydrating it at
+ * all. The server and the first client render both just show a plain dark
+ * screen, so they always match.
+ */
 export function GlassThemeProvider({ children }: { children: React.ReactNode }) {
-  // Always START from the default theme, so the first render matches whatever
-  // was rendered before JavaScript loaded (pre-rendered HTML, or a refresh).
-  // Starting from the saved theme instead can leave the first screen on screen
-  // keeping the default theme's styles while screens opened later are right.
   const [themeId, setId] = useState<ThemeId>(DEFAULT_THEME_ID);
+  const [ready, setReady] = useState(false);
 
-  const adopt = useCallback((saved: ThemeId) => {
-    setId((current) => {
-      if (current === saved) return current;
-      applyTheme(saved);
-      return saved;
-    });
-  }, []);
-
-  // Web: apply the saved theme before the browser paints, so there is no
-  // visible flash of the default.
   useIsomorphicLayoutEffect(() => {
+    let done = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    // Apply the palette BEFORE the app first renders, so every style sheet is
+    // built under the right theme from the start.
+    const finish = (id: ThemeId) => {
+      if (done) return;
+      done = true;
+      if (timer) clearTimeout(timer);
+
+      applyTheme(id);
+      setId(id);
+      setReady(true);
+    };
+
     const saved = readSavedThemeSync();
-    if (saved) adopt(saved);
-  }, [adopt]);
 
-  // Native (and web as a backstop): load from async storage.
-  useEffect(() => {
-    let active = true;
+    if (saved) {
+      finish(saved); // web: synchronous, so there is no visible flash
+    } else {
+      timer = setTimeout(() => finish(DEFAULT_THEME_ID), STORAGE_TIMEOUT_MS);
 
-    AsyncStorage.getItem(THEME_STORAGE_KEY)
-      .then((saved) => {
-        if (active && isThemeId(saved)) adopt(saved);
-      })
-      .catch(() => {});
+      AsyncStorage.getItem(THEME_STORAGE_KEY)
+        .then((value) => finish(isThemeId(value) ? value : DEFAULT_THEME_ID))
+        .catch(() => finish(DEFAULT_THEME_ID));
+    }
 
     return () => {
-      active = false;
+      done = true;
+      if (timer) clearTimeout(timer);
     };
-  }, [adopt]);
+  }, []);
 
   const setThemeId = useCallback((id: ThemeId) => {
     // Update the live palette first so everything that re-renders because of
@@ -104,7 +120,7 @@ export function GlassThemeProvider({ children }: { children: React.ReactNode }) 
 
   return (
     <GlassThemeContext.Provider value={value}>
-      {children}
+      {ready ? children : <View style={{ flex: 1, backgroundColor: '#05060A' }} />}
     </GlassThemeContext.Provider>
   );
 }
