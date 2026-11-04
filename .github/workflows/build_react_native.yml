@@ -34,22 +34,22 @@ jobs:
         run: |
           cd ios
           
-          # Replace 'FitTrackAI' with your actual iOS workspace scheme name
-          xcodebuild -workspace FitTrackAI.xcworkspace \
-                     -scheme FitTrackAI \
+          # Replace 'fittrackai' with your actual iOS workspace scheme name
+          xcodebuild -workspace fittrackai.xcworkspace \
+                     -scheme fittrackai \
                      -sdk iphoneos \
                      -configuration Release \
                      CODE_SIGN_IDENTITY="" \
                      CODE_SIGNING_REQUIRED=NO \
                      CODE_SIGNING_ALLOWED=NO \
-                     clean archive -archivePath build/FitTrackAI.xcarchive
+                     clean archive -archivePath build/fittrackai.xcarchive
 
           mkdir -p build/Payload
-          cp -r build/FitTrackAI.xcarchive/Products/Applications/*.app build/Payload/
-          cd build && zip -r FitTrackAI.ipa Payload
+          cp -r build/fittrackai.xcarchive/Products/Applications/*.app build/Payload/
+          cd build && zip -r fittrackai.ipa Payload
 
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: React-Native-Unsigned-IPA
-          path: ios/build/FitTrackAI.ipa
+          path: ios/build/fittrackai.ipa
