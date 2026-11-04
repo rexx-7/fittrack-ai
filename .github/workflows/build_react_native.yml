@@ -17,10 +17,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 18
-          cache: 'yarn' # Change to 'npm' if you use npm
+          cache: 'npm' # Change to 'npm' if you use npm
 
       - name: Install Node Dependencies
-        run: yarn install # Use 'npm install' if you use npm
+        run: npm install # Use 'npm install' if you use npm
 
       - name: Install CocoaPods
         run: |
