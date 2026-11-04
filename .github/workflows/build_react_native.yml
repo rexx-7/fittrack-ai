@@ -39,10 +39,12 @@ jobs:
                      -scheme fittrackai \
                      -sdk iphoneos \
                      -configuration Release \
+                     CODE_SIGN_STYLE=Manual \
                      CODE_SIGN_IDENTITY="" \
+                     PROVISIONING_PROFILE="" \
                      CODE_SIGNING_REQUIRED=NO \
                      CODE_SIGNING_ALLOWED=NO \
-                     clean archive -archivePath build/FitTrackAI.xcarchive | xcpretty || xcodebuild -workspace fittrackai.xcworkspace -scheme fittrackai -sdk iphoneos -configuration Release CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO clean archive -archivePath build/FitTrackAI.xcarchive
+                     clean archive -archivePath build/FitTrackAI.xcarchive | xcpretty || xcodebuild -workspace fittrackai.xcworkspace -scheme fittrackai -sdk iphoneos -configuration Release CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO clean archive -archivePath build/FitTrackAI.xcarchive
 
           mkdir -p build/Payload
           cp -r build/FitTrackAI.xcarchive/Products/Applications/*.app build/Payload/
