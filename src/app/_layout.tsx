@@ -4,6 +4,8 @@ import { StyleSheet, View } from 'react-native';
 import { GlassBackground } from '../components/ui/Glass';
 import { GlassTabBar } from '../components/ui/GlassTabBar';
 import { GlassThemeProvider } from '../components/ui/GlassThemeProvider';
+// Register the background GPS task at app startup, not only when Cardio is opened.
+import '../services/cardio';
 
 export default function RootLayout() {
   return (
@@ -33,6 +35,7 @@ function TabLayout() {
       >
         <Tabs.Screen name="index" options={{ title: 'Home' }} />
         <Tabs.Screen name="workout" options={{ title: 'Workout' }} />
+        <Tabs.Screen name="cardio" options={{ title: 'Cardio' }} />
         <Tabs.Screen name="nutrition" options={{ title: 'Nutrition' }} />
         <Tabs.Screen name="progress" options={{ title: 'Progress' }} />
         <Tabs.Screen name="profile" options={{ title: 'Profile' }} />

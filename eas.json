@@ -1,22 +1,44 @@
 {
-  "cli": {
-    "version": ">= 16.0.0",
-    "appVersionSource": "remote"
-  },
-  "build": {
-    "preview": {
-      "distribution": "internal",
-      "android": {
-        "buildType": "apk"
-      },
-      "env": {
-        "EXPO_PUBLIC_FITTRACK_API_URL": "https://fittrack-ai-backend-ten.vercel.app"
-      },
-      "channel": "preview"
-    },
-    "production": {
-      "autoIncrement": true,
-      "channel": "production"
-    }
-  }
+"cli": {
+"version": ">= 16.0.0",
+"appVersionSource": "remote"
+},
+"build": {
+"development": {
+"developmentClient": true,
+"distribution": "internal",
+"android": {
+"buildType": "apk"
+},
+"channel": "development",
+"env": {
+"EXPO_PUBLIC_FITTRACK_API_URL": "https://fittrack-ai-backend-ten.vercel.app"
+}
+},
+"preview": {
+"distribution": "internal",
+"android": {
+"buildType": "apk"
+},
+"env": {
+"EXPO_PUBLIC_FITTRACK_API_URL": "https://fittrack-ai-backend-ten.vercel.app"
+},
+"channel": "preview"
+},
+"ios-simulator": {
+"developmentClient": true,
+"distribution": "internal",
+"ios": {
+"simulator": true
+},
+"channel": "development",
+"env": {
+"EXPO_PUBLIC_FITTRACK_API_URL": "https://fittrack-ai-backend-ten.vercel.app"
+}
+},
+"production": {
+"autoIncrement": true,
+"channel": "production"
+}
+}
 }

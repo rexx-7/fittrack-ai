@@ -13,6 +13,7 @@ import {
 import { GlassButton, GlassCard } from '../components/ui/Glass';
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
+import { StepsCard } from '../components/ui/StepsCard';
 import { palette, themedStyles } from '../constants/themes';
 
 type DayName =
@@ -597,6 +598,10 @@ function HomeScreen() {
       </View>
 
       {/* Water tracker */}
+      <Text style={styles.sectionTitle}>Steps 👟</Text>
+
+      <StepsCard />
+
       <Text style={styles.sectionTitle}>Daily Water 💧</Text>
 
       <GlassCard style={styles.glassCard}>

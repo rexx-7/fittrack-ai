@@ -53,11 +53,12 @@ const LENS_INSET = 2;
 const ACTIVE = '#FFFFFF';
 const INACTIVE = 'rgba(255,255,255,0.6)';
 
-type IconName = 'home' | 'workout' | 'nutrition' | 'progress' | 'profile';
+type IconName = 'home' | 'workout' | 'cardio' | 'nutrition' | 'progress' | 'profile';
 
 const TABS: { name: string; icon: IconName; fallback: string }[] = [
   { name: 'index', icon: 'home', fallback: 'Home' },
   { name: 'workout', icon: 'workout', fallback: 'Workout' },
+  { name: 'cardio', icon: 'cardio', fallback: 'Cardio' },
   { name: 'nutrition', icon: 'nutrition', fallback: 'Nutrition' },
   { name: 'progress', icon: 'progress', fallback: 'Progress' },
   { name: 'profile', icon: 'profile', fallback: 'Profile' },
@@ -130,6 +131,13 @@ const TabIcon = memo(function TabIcon({
           <Rect x="15.5" y="6.5" width="3" height="11" rx="1" {...shape} />
           <Rect x="18.5" y="9" width="3" height="6" rx="1" {...shape} />
           <Line x1="8.5" y1="12" x2="15.5" y2="12" {...line} />
+        </>
+      )}
+
+      {name === 'cardio' && (
+        <>
+          <Path d="M3 12h4l2.2-5.5L13 18l2.2-6H21" {...line} />
+          <Path d="M3 12h4l2.2-5.5L13 18l2.2-6H21" stroke={color} strokeWidth={1.9} strokeLinecap="round" strokeLinejoin="round" fill="none" />
         </>
       )}
 

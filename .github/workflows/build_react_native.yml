@@ -1,0 +1,52 @@
+name: Build React Native Unsigned iOS
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 18
+          cache: 'yarn' # Change to 'npm' if you use npm
+
+      - name: Install Node Dependencies
+        run: yarn install # Use 'npm install' if you use npm
+
+      - name: Install CocoaPods
+        run: |
+          cd ios
+          pod install
+
+      - name: Build Unsigned iOS Archive & IPA
+        run: |
+          cd ios
+          
+          # Replace 'FitTrackAI' with your actual iOS workspace scheme name
+          xcodebuild -workspace FitTrackAI.xcworkspace \
+                     -scheme FitTrackAI \
+                     -sdk iphoneos \
+                     -configuration Release \
+                     CODE_SIGN_IDENTITY="" \
+                     CODE_SIGNING_REQUIRED=NO \
+                     CODE_SIGNING_ALLOWED=NO \
+                     clean archive -archivePath build/FitTrackAI.xcarchive
+
+          mkdir -p build/Payload
+          cp -r build/FitTrackAI.xcarchive/Products/Applications/*.app build/Payload/
+          cd build && zip -r FitTrackAI.ipa Payload
+
+      - name: Upload Unsigned IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: React-Native-Unsigned-IPA
+          path: ios/build/FitTrackAI.ipa
