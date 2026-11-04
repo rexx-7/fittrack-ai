@@ -8,6 +8,7 @@ on:
 jobs:
   build-ios:
     runs-on: macos-latest
+    timeout-minutes: 60
 
     steps:
       - name: Checkout Repository
@@ -16,42 +17,67 @@ jobs:
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: 18
-          cache: 'npm' # Change to 'npm' if you use npm
+          # Current Expo / React Native versions need Node 20 or newer.
+          node-version: 20
+          cache: 'npm'
 
       - name: Install Node Dependencies
-        run: npm install # Use 'npm install' if you use npm
+        run: npm install
 
       - name: Generate iOS folder
-        run: npx expo prebuild --platform ios
+        env:
+          CI: '1'
+        run: npx expo prebuild --platform ios --no-install
 
       - name: Install CocoaPods
-        run: |
-          cd ios
-          pod install
+        working-directory: ios
+        run: pod install
 
-      - name: Build Unsigned iOS Archive & IPA
+      - name: Build Unsigned iOS Archive
+        working-directory: ios
         run: |
-          cd ios
-          
           set -o pipefail
+          mkdir -p build
+
+          # The full log goes to a file (uploaded below). The console only
+          # shows the last 150 lines, so GitHub no longer truncates the step
+          # and the real error is visible.
           xcodebuild -workspace fittrackai.xcworkspace \
                      -scheme fittrackai \
                      -sdk iphoneos \
+                     -destination 'generic/platform=iOS' \
                      -configuration Release \
                      CODE_SIGN_STYLE=Manual \
                      CODE_SIGN_IDENTITY="" \
                      PROVISIONING_PROFILE="" \
                      CODE_SIGNING_REQUIRED=NO \
                      CODE_SIGNING_ALLOWED=NO \
-                     clean archive -archivePath build/FitTrackAI.xcarchive | xcpretty || xcodebuild -workspace fittrackai.xcworkspace -scheme fittrackai -sdk iphoneos -configuration Release CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="" PROVISIONING_PROFILE="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO clean archive -archivePath build/FitTrackAI.xcarchive
+                     archive -archivePath build/FitTrackAI.xcarchive \
+            2>&1 | tee build/xcodebuild.log | tail -n 150
 
-          mkdir -p build/Payload
-          cp -r build/FitTrackAI.xcarchive/Products/Applications/*.app build/Payload/
-          cd build && zip -r FitTrackAI.ipa Payload
+      - name: Show build errors
+        if: failure()
+        run: |
+          echo "---- errors found in the build log ----"
+          grep -n "error:" ios/build/xcodebuild.log | head -n 40 || echo "No 'error:' lines found - see the uploaded log."
+
+      - name: Package Unsigned IPA
+        working-directory: ios/build
+        run: |
+          mkdir -p Payload
+          cp -R FitTrackAI.xcarchive/Products/Applications/*.app Payload/
+          zip -qry FitTrackAI.ipa Payload
 
       - name: Upload Unsigned IPA Artifact
         uses: actions/upload-artifact@v4
         with:
           name: React-Native-Unsigned-IPA
-          path: ios/build/fittrackai.ipa
+          path: ios/build/FitTrackAI.ipa
+
+      - name: Upload Full Build Log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: xcodebuild-log
+          path: ios/build/xcodebuild.log
+          if-no-files-found: ignore
