@@ -66,9 +66,14 @@ export function StepsCard() {
         />
 
         {denied ? (
-          <Pressable onPress={s.connect} accessibilityRole="button">
-            <Text style={styles.link}>Try again</Text>
-          </Pressable>
+          <>
+            <Pressable onPress={s.connect} accessibilityRole="button">
+              <Text style={styles.link}>Try again</Text>
+            </Pressable>
+            <Pressable onPress={s.useManual} accessibilityRole="button">
+              <Text style={styles.link}>Enter steps manually instead</Text>
+            </Pressable>
+          </>
         ) : null}
       </GlassCard>
     );
@@ -148,6 +153,12 @@ export function StepsCard() {
           </View>
 
           {s.note ? <Text style={styles.note}>{s.note}</Text> : null}
+
+          {s.preferManual ? (
+            <Pressable onPress={s.useHealth} accessibilityRole="button">
+              <Text style={styles.link}>Try connecting Apple Health again</Text>
+            </Pressable>
+          ) : null}
         </>
       ) : null}
 

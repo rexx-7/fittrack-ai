@@ -1,8 +1,9 @@
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect } from 'expo-router';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppState } from 'react-native';
 
-import type { DaySteps, StepsProvider } from '../services/steps';
+import type { DaySteps, Resolution, StepsProvider } from '../services/steps';
 import {
   GOAL_STEP,
   addManualSteps,
@@ -17,6 +18,8 @@ import {
   saveGoal,
   DEFAULT_GOAL,
 } from '../services/steps';
+
+const PREFER_MANUAL_KEY = '@fittrack_ai_steps_prefer_manual_v1';
 
 export type StepsStatus = 'loading' | 'ready' | 'needs-connect' | 'denied';
 
@@ -33,6 +36,8 @@ export type StepsState = {
   week: DaySteps[];
   goal: number;
   lastSynced: Date | null;
+  /** The user chose to type steps in by hand instead of connecting health data. */
+  preferManual?: boolean;
 };
 
 const INITIAL: StepsState = {
@@ -104,7 +109,12 @@ export function useSteps() {
       const goal = await loadGoal();
       goalRef.current = goal;
 
-      const source = await resolveSource(healthProvider);
+      const preferManual =
+        (await AsyncStorage.getItem(PREFER_MANUAL_KEY).catch(() => null)) === '1';
+
+      const source: Resolution = preferManual
+        ? { kind: 'manual', note: 'Entering steps by hand until Apple Health is available in this build.' }
+        : await resolveSource(healthProvider);
       if (!mounted.current) return;
 
       if (source.kind === 'health') {
@@ -126,6 +136,7 @@ export function useSteps() {
           mode: 'manual',
           sourceLabel: manualProvider.label,
           note: source.note,
+          preferManual,
         });
       }
 
@@ -177,6 +188,39 @@ export function useSteps() {
     await refresh();
   }, [patch, refresh]);
 
+  // Lets people keep using the app when health data can't be connected.
+  const useManual = useCallback(async () => {
+    await AsyncStorage.setItem(PREFER_MANUAL_KEY, '1').catch(() => {});
+
+    active.current = manualProvider;
+    patch({
+      status: 'ready',
+      mode: 'manual',
+      sourceLabel: manualProvider.label,
+      note: 'Entering steps by hand until Apple Health is available in this build.',
+      preferManual: true,
+    });
+
+    busy.current = false;
+    await refresh();
+  }, [patch, refresh]);
+
+  const useHealth = useCallback(async () => {
+    if (!healthProvider) return;
+
+    await AsyncStorage.removeItem(PREFER_MANUAL_KEY).catch(() => {});
+
+    active.current = null;
+    pending.current = healthProvider;
+    patch({
+      status: 'needs-connect',
+      mode: 'health',
+      sourceLabel: healthProvider.label,
+      note: undefined,
+      preferManual: false,
+    });
+  }, [patch]);
+
   const openSettings = useCallback(async () => {
     const health = pending.current ?? active.current ?? healthProvider;
     await health?.openSettings?.();
@@ -201,5 +245,5 @@ export function useSteps() {
     [patch],
   );
 
-  return { ...state, connect, openSettings, refresh, addManual, changeGoal };
+  return { ...state, connect, openSettings, refresh, addManual, changeGoal, useManual, useHealth };
 }

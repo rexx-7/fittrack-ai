@@ -61,6 +61,7 @@ async function loadBackend() {
 
 function describe(error: unknown): string {
   const text = error instanceof Error ? error.message : String(error ?? '');
+  if (/entitlement/i.test(text)) return 'this build was signed without the Apple Health (HealthKit) capability.';
   return text.replace(/\s+/g, ' ').trim().slice(0, 220) || 'unknown error';
 }
 

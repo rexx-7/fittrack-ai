@@ -64,6 +64,12 @@
           "isAndroidForegroundServiceEnabled": true
         }
       ],
+      [
+        "expo-sensors",
+        {
+          "motionPermission": "FitTrack AI reads your step count from your iPhone's motion sensor to show your daily progress."
+        }
+      ],
       "expo-sharing"
     ],
     "experiments": {
@@ -89,10 +95,10 @@
         "NSLocationWhenInUseUsageDescription": "FitTrack AI uses your location to record cardio routes and calculate distance and pace.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "FitTrack AI uses your location during an active cardio workout, including when your screen is locked.",
         "UIBackgroundModes": [
-          "location",
           "location"
         ],
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMotionUsageDescription": "FitTrack AI reads your step count from your iPhone's motion sensor to show your daily progress."
       },
       "entitlements": {
         "com.apple.developer.healthkit": true
