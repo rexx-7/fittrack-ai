@@ -2,7 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -473,6 +473,10 @@ function NutritionScreen() {
   const [scanNotes, setScanNotes] = useState('');
   const [scanMeal, setScanMeal] = useState<Meal>('Lunch');
   const [scanProvider, setScanProvider] = useState<'gemini' | 'openai'>('gemini');
+  // "Tell the scanner what it is": typed before a scan, or as a correction after one.
+  const [scanHint, setScanHint] = useState('');
+  const [scanCorrection, setScanCorrection] = useState('');
+  const lastScanImage = useRef<{ base64: string; mimeType: string } | null>(null);
 
   useEffect(() => {
     AsyncStorage.getItem('@fittrack_ai_food_scan_provider_v1')
@@ -540,7 +544,9 @@ async function pickFoodImage(source: 'camera' | 'library') {
       throw new Error('Could not process this photo. Please select a JPEG image.');
     }
 
-    await analyzeFoodImage(compressed.base64, 'image/jpeg');
+    lastScanImage.current = { base64: compressed.base64, mimeType: 'image/jpeg' };
+    setScanCorrection('');
+    await analyzeFoodImage(compressed.base64, 'image/jpeg', scanHint.trim());
   } catch (error) {
     console.error('Could not process food image:', error);
     setScanError(
@@ -553,7 +559,7 @@ async function pickFoodImage(source: 'camera' | 'library') {
   }
 }
 
-  async function analyzeFoodImage(imageBase64: string, mimeType: string) {
+  async function analyzeFoodImage(imageBase64: string, mimeType: string, userHint = '') {
     setScanLoading(true);
     setScanError('');
     try {
@@ -569,7 +575,13 @@ async function pickFoodImage(source: 'camera' | 'library') {
       const response = await fetch(requestUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ imageBase64, mimeType, provider: scanProvider }),
+        body: JSON.stringify({
+          imageBase64,
+          mimeType,
+          provider: scanProvider,
+          // What the user says the food is. Empty when they didn't tell us.
+          ...(userHint ? { userHint, foodName: userHint } : {}),
+        }),
       });
 
       // Read the response body only once so we can log and parse the same text.
@@ -616,13 +628,42 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
         cholesterol: Math.max(0, Number(food.cholesterol) || 0),
       }));
       setScannedFoods(normalized);
-      setScanNotes(analysis.notes || 'Nutrition values are estimates. Review them before adding to your log.');
+
+      const hintWords = userHint.toLowerCase().split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+      const usedHint =
+        hintWords.length === 0 ||
+        normalized.some((f: ScannedFood) => hintWords.some((w) => f.name.toLowerCase().includes(w)));
+
+      setScanNotes(
+        userHint && !usedHint
+          ? `You said this is "${userHint}", but the scanner's answer doesn't mention it, so the scanner service may not support corrections yet. Edit the name and values below before adding.`
+          : analysis.notes || 'Nutrition values are estimates. Review them before adding to your log.',
+      );
     } catch (error) {
       console.error('Food analysis failed:', error);
       setScanError(error instanceof Error ? error.message : 'Food analysis failed. Check that the backend is running.');
     } finally {
       setScanLoading(false);
     }
+  }
+
+  async function reanalyzeWithCorrection() {
+    const hint = scanCorrection.trim();
+    const image = lastScanImage.current;
+
+    if (!hint) {
+      setScanError('Type what the food is first, for example "paneer butter masala".');
+      return;
+    }
+    if (!image) {
+      setScanError('Take or choose the photo again, then add what the food is.');
+      return;
+    }
+
+    setScanHint(hint);
+    setScannedFoods([]);
+    setScanNotes('');
+    await analyzeFoodImage(image.base64, image.mimeType, hint);
   }
 
   function updateScannedFood(id: string, field: keyof ScannedFood, value: string) {
@@ -1615,6 +1656,8 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
           </View>
           <Text style={styles.description}>Selected: {scanProvider === 'gemini' ? 'Google Gemini' : 'OpenAI'}. Usage limits and charges depend on your provider account.</Text>
           <Text style={styles.description}>Take a photo or choose a food photo. Review estimated nutrition before logging it.</Text>
+          <Text style={styles.fieldLabel}>Know what it is? (optional)</Text>
+          <TextInput value={scanHint} onChangeText={setScanHint} style={styles.input} placeholder="e.g. chicken biryani, 1 plate" placeholderTextColor="#777D8B" editable={!scanLoading} />
           <View style={styles.scanButtonRow}>
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('camera')} disabled={scanLoading}><Text style={styles.scanButtonText}>Take Photo</Text></Pressable>
             <Pressable style={styles.scanButton} onPress={() => void pickFoodImage('library')} disabled={scanLoading}><Text style={styles.scanButtonText}>Choose Photo</Text></Pressable>
@@ -1625,6 +1668,11 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
           {!!scanNotes && <Text style={styles.description}>{scanNotes}</Text>}
           {scannedFoods.length > 0 && <>
             <Text style={styles.scanSectionTitle}>Review detected food</Text>
+            <View style={styles.scannedFoodCard}>
+              <Text style={styles.fieldLabel}>Not the right food? Tell it what it is</Text>
+              <TextInput value={scanCorrection} onChangeText={setScanCorrection} style={styles.input} placeholder="e.g. paneer butter masala with 2 rotis" placeholderTextColor="#777D8B" editable={!scanLoading} />
+              <Pressable style={styles.scanButton} onPress={() => void reanalyzeWithCorrection()} disabled={scanLoading}><Text style={styles.scanButtonText}>Re-analyze as this</Text></Pressable>
+            </View>
             <Text style={styles.fieldLabel}>Add items to meal</Text>
             <View style={styles.scanMealRow}>{MEALS.map((meal) => <Pressable key={meal} onPress={() => setScanMeal(meal)} style={[styles.scanMealOption, scanMeal === meal && styles.scanMealOptionActive]}><Text style={[styles.scanMealText, scanMeal === meal && styles.scanMealTextActive]}>{meal}</Text></Pressable>)}</View>
             {scannedFoods.map((food) => <View key={food.id} style={styles.scannedFoodCard}>

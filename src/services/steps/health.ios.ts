@@ -1,5 +1,7 @@
 import { Linking } from 'react-native';
 
+import AsyncStorage from '@react-native-async-storage/async-storage';
+
 import { loadConnected, saveConnected } from './storage';
 import type { StepsProvider } from './types';
 
@@ -27,6 +29,39 @@ function loadHealthKit(): any | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * Fallback: the iPhone's own motion coprocessor (CoreMotion) through
+ * expo-sensors. It needs no HealthKit entitlement, so it also works in builds
+ * where HealthKit can't be enabled (for example IPAs signed with a free Apple
+ * ID). It counts steps the PHONE recorded, not an Apple Watch's.
+ */
+function loadPedometer(): any | null {
+  try {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    return require('expo-sensors')?.Pedometer ?? null;
+  } catch {
+    return null;
+  }
+}
+
+const BACKEND_KEY = '@fittrack_ai_steps_backend_v1';
+let backend: 'healthkit' | 'pedometer' = 'healthkit';
+let lastError: string | undefined;
+
+async function loadBackend() {
+  try {
+    const saved = await AsyncStorage.getItem(BACKEND_KEY);
+    if (saved === 'pedometer' || saved === 'healthkit') backend = saved;
+  } catch {
+    /* keep default */
+  }
+}
+
+function describe(error: unknown): string {
+  const text = error instanceof Error ? error.message : String(error ?? '');
+  return text.replace(/\s+/g, ' ').trim().slice(0, 220) || 'unknown error';
 }
 
 async function sumSteps(HK: any, start: Date, end: Date): Promise<number> {
@@ -60,12 +95,29 @@ async function sumSteps(HK: any, start: Date, end: Date): Promise<number> {
 
 export const healthProvider: StepsProvider = {
   source: 'healthkit',
-  label: 'Apple Health',
+
+  get label() {
+    return backend === 'pedometer' ? 'iPhone motion' : 'Apple Health';
+  },
+
+  get lastError() {
+    return lastError;
+  },
 
   async availability() {
+    await loadBackend();
+
     const HK = loadHealthKit();
+    const Pedometer = loadPedometer();
+
+    if (backend === 'pedometer' && Pedometer) return { available: true };
 
     if (!HK) {
+      if (Pedometer) {
+        backend = 'pedometer';
+        return { available: true };
+      }
+
       return {
         available: false,
         reason:
@@ -94,26 +146,77 @@ export const healthProvider: StepsProvider = {
   },
 
   async requestPermission() {
+    lastError = undefined;
+
     const HK = loadHealthKit();
-    if (!HK) return false;
 
-    try {
+    if (HK) {
       try {
-        await HK.requestAuthorization({ toRead: [STEP_COUNT] }); // v9
-      } catch {
-        await HK.requestAuthorization([
-          HK.HKQuantityTypeIdentifier?.stepCount ?? STEP_COUNT,
-        ]); // v8
-      }
+        try {
+          await HK.requestAuthorization({ toRead: [STEP_COUNT] }); // v9
+        } catch (first) {
+          try {
+            await HK.requestAuthorization([
+              HK.HKQuantityTypeIdentifier?.stepCount ?? STEP_COUNT,
+            ]); // v8
+          } catch {
+            throw first;
+          }
+        }
 
-      await saveConnected(true);
-      return true;
-    } catch {
-      return false;
+        backend = 'healthkit';
+        await AsyncStorage.setItem(BACKEND_KEY, 'healthkit').catch(() => {});
+        await saveConnected(true);
+        return true;
+      } catch (error) {
+        lastError = `Apple Health could not be opened: ${describe(error)}`;
+      }
+    } else {
+      lastError = 'The Apple Health module is not in this build.';
     }
+
+    // HealthKit failed (usually: no HealthKit entitlement in this build).
+    // Fall back to the phone's own step counter.
+    const Pedometer = loadPedometer();
+
+    if (Pedometer) {
+      try {
+        const available = await Pedometer.isAvailableAsync?.();
+        const permission = await Pedometer.requestPermissionsAsync?.();
+
+        if (available !== false && permission?.granted !== false) {
+          backend = 'pedometer';
+          await AsyncStorage.setItem(BACKEND_KEY, 'pedometer').catch(() => {});
+          await saveConnected(true);
+          lastError = undefined;
+          return true;
+        }
+
+        lastError = `${lastError} Motion & Fitness access was also not allowed.`;
+      } catch (error) {
+        lastError = `${lastError} Phone step counter: ${describe(error)}`;
+      }
+    } else {
+      lastError = `${lastError} Install expo-sensors to use the phone's step counter instead.`;
+    }
+
+    return false;
   },
 
   async getSteps(start, end) {
+    if (backend === 'pedometer') {
+      const Pedometer = loadPedometer();
+      if (!Pedometer) return 0;
+
+      try {
+        // CoreMotion only keeps about the last 7 days.
+        const result = await Pedometer.getStepCountAsync(start, end);
+        return Number(result?.steps) || 0;
+      } catch {
+        return 0;
+      }
+    }
+
     const HK = loadHealthKit();
     if (!HK) return 0;
 

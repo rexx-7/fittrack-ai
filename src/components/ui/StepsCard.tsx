@@ -57,6 +57,8 @@ export function StepsCard() {
             : `Connect ${s.sourceLabel} to count your steps, including the ones recorded by your smartwatch.`}
         </Text>
 
+        {denied && s.note ? <Text style={styles.muted}>{s.note}</Text> : null}
+
         <GlassButton
           title={denied ? 'Open settings' : `Connect ${s.sourceLabel}`}
           onPress={denied ? s.openSettings : s.connect}

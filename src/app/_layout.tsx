@@ -3,6 +3,7 @@ import { StyleSheet, View } from 'react-native';
 
 import { GlassBackground } from '../components/ui/Glass';
 import { GlassTabBar } from '../components/ui/GlassTabBar';
+import { ProfileButton } from '../components/ui/ProfileButton';
 import { GlassThemeProvider } from '../components/ui/GlassThemeProvider';
 // Register the background GPS task at app startup, not only when Cardio is opened.
 import '../services/cardio';
@@ -38,13 +39,17 @@ function TabLayout() {
         <Tabs.Screen name="cardio" options={{ title: 'Cardio' }} />
         <Tabs.Screen name="nutrition" options={{ title: 'Nutrition' }} />
         <Tabs.Screen name="progress" options={{ title: 'Progress' }} />
-        <Tabs.Screen name="profile" options={{ title: 'Profile' }} />
 
-        {/* Hidden navigation routes — preserved */}
+        {/* Hidden navigation routes — preserved. Profile is reached from the
+            top-right avatar button instead of the tab bar. */}
+        <Tabs.Screen name="profile" options={{ title: 'Profile', href: null }} />
         <Tabs.Screen name="workout-history" options={{ href: null }} />
         <Tabs.Screen name="exercise-progress" options={{ href: null }} />
         <Tabs.Screen name="explore" options={{ href: null }} />
       </Tabs>
+
+      {/* Top-right profile avatar, on every page */}
+      <ProfileButton />
     </View>
   );
 }

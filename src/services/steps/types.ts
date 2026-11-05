@@ -45,6 +45,9 @@ export interface StepsProvider {
    */
   getSteps(start: Date, end: Date): Promise<number>;
 
+  /** Why the last connect attempt failed, in plain words (for the card). */
+  lastError?: string;
+
   /** Where to send the user to change permissions / install the service. */
   openSettings?(): Promise<void>;
 }

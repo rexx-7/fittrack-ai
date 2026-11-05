@@ -498,16 +498,8 @@ function HomeScreen() {
           </Text>
         </View>
 
-        <Pressable
-          style={styles.avatar}
-          onPress={() => router.navigate('/profile')}
-          accessibilityRole="button"
-          accessibilityLabel="Open profile"
-        >
-          <Text style={styles.avatarText}>
-            {profileName ? profileName.charAt(0).toUpperCase() : 'F'}
-          </Text>
-        </Pressable>
+        {/* Profile avatar is the shared top-right button (see ProfileButton). */}
+        <View style={styles.avatarSpacer} />
       </View>
 
       {/* Nutrition overview */}
@@ -782,6 +774,11 @@ const styles = themedStyles(() => ({
     fontSize: 25,
     fontWeight: '800',
     marginTop: 8,
+  },
+
+  avatarSpacer: {
+    width: 46,
+    height: 46,
   },
 
   avatar: {

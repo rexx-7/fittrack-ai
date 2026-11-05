@@ -2,10 +2,13 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, Platform, Pressable, ScrollView, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+
+import { FocusGate } from '../components/ui/FocusGate';
 import ViewShot from 'react-native-view-shot';
 import Svg, { Polyline } from 'react-native-svg';
 import * as Sharing from 'expo-sharing';
 import { GlassCard, GlassButton } from '../components/ui/Glass';
+import { palette, themedStyles } from '../constants/themes';
 import {
   beginLocationRecording, CardioSession, CardioType, elapsedSeconds, estimateCalories,
   formatDistance, formatDuration, formatPace, getActiveSession, getCardioHistory,
@@ -20,22 +23,38 @@ const ACTIVITIES: { type: CardioType; emoji: string; detail: string }[] = [
   { type: 'Treadmill', emoji: '🏃‍♂️', detail: 'Indoor run' },
   { type: 'Indoor cycling', emoji: '🚴‍♀️', detail: 'Stationary bike' },
 ];
-const LIME = '#A3E635';
 const MUTED = '#858B99';
 
+const ROUTE_W = 300;
+const ROUTE_H = 170;
+
+/** Route as SVG points, drawn at true proportions and centred in the box. */
 function routePolyline(points: { latitude: number; longitude: number }[]) {
   if (points.length < 2) return '';
-  const lats = points.map(p => p.latitude), lngs = points.map(p => p.longitude);
-  const minLat = Math.min(...lats), maxLat = Math.max(...lats);
-  const minLng = Math.min(...lngs), maxLng = Math.max(...lngs);
-  return points.map(p => {
-    const x = 12 + ((p.longitude - minLng) / (maxLng - minLng || 1)) * 276;
-    const y = 10 + (1 - (p.latitude - minLat) / (maxLat - minLat || 1)) * 72;
-    return `${x},${y}`;
-  }).join(' ');
+  const meanLat = points.reduce((sum, p) => sum + p.latitude, 0) / points.length;
+  const kx = Math.cos((meanLat * Math.PI) / 180);
+  const xs = points.map(p => p.longitude * kx), ys = points.map(p => p.latitude);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const pad = 10;
+  const scale = Math.min((ROUTE_W - pad * 2) / (maxX - minX || 1e-9), (ROUTE_H - pad * 2) / (maxY - minY || 1e-9));
+  const offX = (ROUTE_W - (maxX - minX) * scale) / 2;
+  const offY = (ROUTE_H - (maxY - minY) * scale) / 2;
+  return points.map((p, i) => `${(offX + (xs[i] - minX) * scale).toFixed(1)},${(offY + (maxY - ys[i]) * scale).toFixed(1)}`).join(' ');
 }
 
-export default function CardioScreen() {
+function shareDistanceText(meters: number) { return `${(meters / 1000).toFixed(2)} km`; }
+function sharePaceText(meters: number, seconds: number) {
+  if (meters < 10 || seconds <= 0) return '--:-- /km';
+  const perKm = Math.round(seconds / (meters / 1000));
+  return `${Math.floor(perKm / 60)}:${String(perKm % 60).padStart(2, '0')} /km`;
+}
+function shareTimeText(seconds: number) {
+  const h = Math.floor(seconds / 3600), m = Math.floor((seconds % 3600) / 60), sec = Math.floor(seconds % 60);
+  return h > 0 ? `${h}h ${m}m ${sec}s` : `${m}m ${sec}s`;
+}
+
+function CardioScreen() {
   const insets = useSafeAreaInsets();
   const [session, setSession] = useState<CardioSession | null>(null);
   const [history, setHistory] = useState<CardioSession[]>([]);
@@ -139,21 +158,24 @@ export default function CardioScreen() {
 
   return (
     <ScrollView style={styles.root} contentContainerStyle={[styles.content, { paddingTop: topPad, paddingBottom: 150 }]} showsVerticalScrollIndicator={false}>
-      <View style={styles.header}><View><Text style={styles.eyebrow}>FITTRACK AI / TRAINING</Text><Text style={styles.title}>Cardio</Text></View><View style={styles.liveBadge}><View style={styles.dot} /><Text style={styles.liveText}>GPS READY</Text></View></View>
+      <View style={styles.header}><View><Text style={styles.eyebrow}>FITTRACK AI</Text><Text style={styles.title}>Cardio</Text><Text style={styles.subtitle}>Track every outdoor move.</Text></View><View style={[styles.liveBadge, { marginRight: 58 }]}><View style={styles.dot} /><Text style={styles.liveText}>GPS READY</Text></View></View>
 
       {summary ? (
         <>
-          <ViewShot ref={shareRef} options={{ format: 'png', quality: 1 }} style={styles.shareCanvas}>
-            <View style={styles.shareInner}>
-              <Text style={styles.shareBrand}>FITTRACK <Text style={{ color: LIME }}>AI</Text></Text>
-              <Text style={styles.shareType}>{ACTIVITIES.find(a => a.type === summary.type)?.emoji} {summary.type.toUpperCase()}</Text>
-              <Text style={styles.shareDistance}>{formatDistance(summary.distanceM)}</Text>
-              <Text style={styles.shareCaption}>DISTANCE</Text>
-              {summary.points.length > 1 ? <View style={styles.routePreview}><Svg width="100%" height="92" viewBox="0 0 300 92" preserveAspectRatio="xMidYMid meet"><Polyline points={routePolyline(summary.points)} fill="none" stroke={LIME} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></Svg></View> : null}
-              <View style={styles.shareStats}><View><Text style={styles.shareStat}>{formatDuration(elapsedSeconds(summary, summary.endedAt))}</Text><Text style={styles.shareCaption}>TIME</Text></View><View><Text style={styles.shareStat}>{formatPace(summary.distanceM, elapsedSeconds(summary, summary.endedAt))}</Text><Text style={styles.shareCaption}>PACE / KM</Text></View><View><Text style={styles.shareStat}>{summary.calories}</Text><Text style={styles.shareCaption}>KCAL</Text></View></View>
-              <Text style={styles.shareFooter}>SHOW UP. MOVE FORWARD.</Text>
-            </View>
-          </ViewShot>
+          <View style={styles.sharePreview}>
+            <ViewShot ref={shareRef} options={{ format: 'png', quality: 1 }} style={styles.shareCanvas}>
+              <View style={styles.shareInner}>
+                <Text style={styles.shareLabel}>Distance</Text>
+                <Text style={styles.shareValue}>{shareDistanceText(summary.distanceM)}</Text>
+                <Text style={[styles.shareLabel, styles.shareGap]}>Pace</Text>
+                <Text style={styles.shareValue}>{sharePaceText(summary.distanceM, elapsedSeconds(summary, summary.endedAt))}</Text>
+                <Text style={[styles.shareLabel, styles.shareGap]}>Time</Text>
+                <Text style={styles.shareValue}>{shareTimeText(elapsedSeconds(summary, summary.endedAt))}</Text>
+                {summary.points.length > 1 ? <View style={styles.shareRoute}><Svg width="100%" height="100%" viewBox={`0 0 ${ROUTE_W} ${ROUTE_H}`} preserveAspectRatio="xMidYMid meet"><Polyline points={routePolyline(summary.points)} fill="none" stroke={palette.accent} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></Svg></View> : <View style={{ height: 28 }} />}
+                <Text style={styles.shareBrand}>FITTRACK AI</Text>
+              </View>
+            </ViewShot>
+          </View>
           <GlassCard style={styles.summaryCard}>
             <Text style={styles.sectionTitle}>Workout complete</Text>
             <View style={styles.metricsGrid}>{renderMetric('DISTANCE', formatDistance(summary.distanceM))}{renderMetric('DURATION', formatDuration(elapsedSeconds(summary, summary.endedAt))) }{renderMetric('AVG PACE', formatPace(summary.distanceM, elapsedSeconds(summary, summary.endedAt)))}{renderMetric('CALORIES', `${summary.calories} kcal`, 'Estimated')}</View>
@@ -178,7 +200,7 @@ export default function CardioScreen() {
           <Text style={styles.sectionTitle}>Choose activity</Text>
           <View style={styles.activityGrid}>{ACTIVITIES.map(item => {
             const active = selected === item.type;
-            return <Pressable key={item.type} onPress={() => setSelected(item.type)} style={[styles.activity, active && styles.activityActive]}><Text style={styles.activityEmoji}>{item.emoji}</Text><Text style={[styles.activityName, active && { color: LIME }]}>{item.type}</Text><Text style={styles.activityDetail}>{item.detail}</Text>{active ? <View style={styles.selectedMark}><Text style={{ color: '#0B0D12', fontWeight: '900' }}>✓</Text></View> : null}</Pressable>;
+            return <Pressable key={item.type} onPress={() => setSelected(item.type)} style={[styles.activity, active && styles.activityActive]}><Text style={styles.activityEmoji}>{item.emoji}</Text><Text style={[styles.activityName, active && { color: palette.accent }]}>{item.type}</Text><Text style={styles.activityDetail}>{item.detail}</Text>{active ? <View style={styles.selectedMark}><Text style={{ color: '#0B0D12', fontWeight: '900' }}>✓</Text></View> : null}</Pressable>;
           })}</View>
           <GlassButton title={busy ? 'Preparing GPS…' : `Start ${selected.toLowerCase()}`} onPress={start} disabled={busy} style={styles.startButton} />
           <Text style={styles.permissionNote}>Outdoor activities use GPS. Allow precise location and background location when prompted. Indoor modes record time and estimated calories in this initial release.</Text>
@@ -190,14 +212,22 @@ export default function CardioScreen() {
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: 'transparent' }, content: { paddingHorizontal: 20, gap: 16 },
-  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }, eyebrow: { color: MUTED, fontSize: 10, letterSpacing: 2, fontWeight: '800' }, title: { color: '#FFFFFF', fontSize: 34, fontWeight: '900', marginTop: 4 },
-  liveBadge: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 30, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: 'rgba(163,230,53,0.10)', borderWidth: 1, borderColor: 'rgba(163,230,53,0.28)' }, dot: { width: 7, height: 7, borderRadius: 8, backgroundColor: LIME }, liveText: { color: '#D8F99A', fontSize: 9, fontWeight: '900', letterSpacing: 1 },
-  hero: { padding: 22 }, heroEyebrow: { color: LIME, fontSize: 10, fontWeight: '900', letterSpacing: 2 }, heroTitle: { color: '#FFF', fontSize: 25, fontWeight: '900', marginTop: 10 }, heroText: { color: MUTED, fontSize: 13, lineHeight: 20, marginTop: 7 },
-  sectionTitle: { color: '#FFF', fontSize: 18, fontWeight: '800', marginTop: 4 }, activityGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, activity: { width: '48%', minHeight: 116, padding: 14, borderRadius: 19, borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)', backgroundColor: 'rgba(255,255,255,0.045)', position: 'relative' }, activityActive: { borderColor: 'rgba(163,230,53,0.65)', backgroundColor: 'rgba(163,230,53,0.09)' }, activityEmoji: { fontSize: 25 }, activityName: { color: '#FFF', fontSize: 14, fontWeight: '800', marginTop: 8 }, activityDetail: { color: MUTED, fontSize: 10, marginTop: 3 }, selectedMark: { position: 'absolute', top: 10, right: 10, width: 20, height: 20, borderRadius: 10, backgroundColor: LIME, alignItems: 'center', justifyContent: 'center' },
+const styles = themedStyles(() => ({
+  root: { flex: 1, backgroundColor: 'transparent' }, content: { paddingHorizontal: 20, gap: 16, width: '100%', maxWidth: 760, alignSelf: 'center' },
+  header: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }, eyebrow: { color: palette.accent, fontSize: 11, fontWeight: '800', letterSpacing: 2, marginBottom: 8 }, title: { color: '#FFFFFF', fontSize: 30, fontWeight: '800' }, subtitle: { color: MUTED, fontSize: 14, marginTop: 8 },
+  liveBadge: { flexDirection: 'row', alignItems: 'center', gap: 7, borderRadius: 30, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: palette.alpha(0.10), borderWidth: 1, borderColor: palette.alpha(0.28) }, dot: { width: 7, height: 7, borderRadius: 8, backgroundColor: palette.accent }, liveText: { color: palette.accentLight, fontSize: 9, fontWeight: '900', letterSpacing: 1 },
+  hero: { padding: 22 }, heroEyebrow: { color: palette.accent, fontSize: 10, fontWeight: '900', letterSpacing: 2 }, heroTitle: { color: '#FFF', fontSize: 25, fontWeight: '900', marginTop: 10 }, heroText: { color: MUTED, fontSize: 13, lineHeight: 20, marginTop: 7 },
+  sectionTitle: { color: '#FFF', fontSize: 18, fontWeight: '800', marginTop: 4 }, activityGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 10 }, activity: { width: '48%', minHeight: 116, padding: 14, borderRadius: 19, borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)', backgroundColor: 'rgba(255,255,255,0.045)', position: 'relative' }, activityActive: { borderColor: palette.alpha(0.65), backgroundColor: palette.alpha(0.09) }, activityEmoji: { fontSize: 25 }, activityName: { color: '#FFF', fontSize: 14, fontWeight: '800', marginTop: 8 }, activityDetail: { color: MUTED, fontSize: 10, marginTop: 3 }, selectedMark: { position: 'absolute', top: 10, right: 10, width: 20, height: 20, borderRadius: 10, backgroundColor: palette.accent, alignItems: 'center', justifyContent: 'center' },
   startButton: { minHeight: 54, borderRadius: 18, marginTop: 3 }, permissionNote: { color: MUTED, fontSize: 11, lineHeight: 17, textAlign: 'center', paddingHorizontal: 8 },
-  activeCard: { padding: 20 }, activeTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, activeType: { color: '#FFF', fontWeight: '800', fontSize: 16 }, recordingBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8, borderRadius: 20, backgroundColor: 'rgba(163,230,53,0.1)' }, pausedBadge: { backgroundColor: 'rgba(251,191,36,0.10)' }, timer: { color: '#FFF', fontSize: 54, fontWeight: '900', letterSpacing: -2, textAlign: 'center', marginTop: 28 }, timerLabel: { color: MUTED, textAlign: 'center', fontSize: 10, letterSpacing: 2, fontWeight: '800', marginTop: 2 }, metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 26, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.09)', paddingTop: 18 }, metric: { width: '50%', paddingVertical: 12 }, metricValue: { color: '#FFF', fontSize: 24, fontWeight: '900' }, metricLabel: { color: MUTED, fontSize: 9, fontWeight: '900', letterSpacing: 1.3, marginTop: 4 }, metricSub: { color: MUTED, fontSize: 10, marginTop: 2 }, gpsNote: { color: MUTED, fontSize: 10, lineHeight: 16, marginTop: 8 }, actions: { flexDirection: 'row', gap: 10, marginTop: 18 }, actionButton: { flex: 1, minHeight: 50 }, finishButton: { marginTop: 10, minHeight: 50, backgroundColor: 'rgba(248,113,113,0.14)' },
-  summaryCard: { padding: 18 }, primaryButton: { minHeight: 52, marginTop: 14 }, secondaryButton: { minHeight: 48, marginTop: 9 }, shareCanvas: { backgroundColor: '#0B0D12', borderRadius: 24, overflow: 'hidden' }, shareInner: { padding: 25, minHeight: 300, justifyContent: 'center' }, shareBrand: { color: '#FFF', fontSize: 13, fontWeight: '900', letterSpacing: 2 }, shareType: { color: MUTED, fontSize: 12, fontWeight: '800', marginTop: 25, letterSpacing: 1.5 }, shareDistance: { color: '#FFF', fontSize: 48, fontWeight: '900', marginTop: 4 }, shareCaption: { color: MUTED, fontSize: 9, fontWeight: '900', letterSpacing: 1.5, marginTop: 3 }, routePreview: { marginTop: 14, borderRadius: 14, backgroundColor: '#151A22', padding: 8, overflow: 'hidden' }, shareStats: { flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#30343D', marginTop: 24, paddingTop: 18 }, shareStat: { color: '#FFF', fontSize: 18, fontWeight: '900' }, shareFooter: { color: LIME, fontSize: 9, fontWeight: '900', letterSpacing: 2, marginTop: 26 },
-  historySection: { gap: 10, marginTop: 10 }, historyItem: { padding: 14 }, historyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, historyName: { color: '#FFF', fontWeight: '800', fontSize: 14 }, historyDate: { color: MUTED, fontSize: 10, marginTop: 4 }, historyDistance: { color: LIME, fontWeight: '900', fontSize: 16 },
-});
+  activeCard: { padding: 20 }, activeTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, activeType: { color: '#FFF', fontWeight: '800', fontSize: 16 }, recordingBadge: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 8, borderRadius: 20, backgroundColor: palette.alpha(0.1) }, pausedBadge: { backgroundColor: 'rgba(251,191,36,0.10)' }, timer: { color: '#FFF', fontSize: 54, fontWeight: '900', letterSpacing: -2, textAlign: 'center', marginTop: 28 }, timerLabel: { color: MUTED, textAlign: 'center', fontSize: 10, letterSpacing: 2, fontWeight: '800', marginTop: 2 }, metricsGrid: { flexDirection: 'row', flexWrap: 'wrap', marginTop: 26, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.09)', paddingTop: 18 }, metric: { width: '50%', paddingVertical: 12 }, metricValue: { color: '#FFF', fontSize: 24, fontWeight: '900' }, metricLabel: { color: MUTED, fontSize: 9, fontWeight: '900', letterSpacing: 1.3, marginTop: 4 }, metricSub: { color: MUTED, fontSize: 10, marginTop: 2 }, gpsNote: { color: MUTED, fontSize: 10, lineHeight: 16, marginTop: 8 }, actions: { flexDirection: 'row', gap: 10, marginTop: 18 }, actionButton: { flex: 1, minHeight: 50 }, finishButton: { marginTop: 10, minHeight: 50, backgroundColor: 'rgba(248,113,113,0.14)' },
+  summaryCard: { padding: 18 }, primaryButton: { minHeight: 52, marginTop: 14 }, secondaryButton: { minHeight: 48, marginTop: 9 }, sharePreview: { borderRadius: 24, paddingVertical: 24, alignItems: 'center', backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)' }, shareCanvas: { backgroundColor: 'transparent' }, shareInner: { width: 270, paddingVertical: 20, alignItems: 'center', backgroundColor: 'transparent' }, shareLabel: { color: '#FFF', fontSize: 17, fontWeight: '700', textAlign: 'center', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 }, shareGap: { marginTop: 22 }, shareValue: { color: '#FFF', fontSize: 38, fontWeight: '800', textAlign: 'center', marginTop: 4, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 }, shareRoute: { width: 190, height: 112, marginTop: 30 }, shareBrand: { color: '#FFF', fontSize: 22, fontWeight: '900', letterSpacing: 3, marginTop: 26, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
+  historySection: { gap: 10, marginTop: 10 }, historyItem: { padding: 14 }, historyRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }, historyName: { color: '#FFF', fontWeight: '800', fontSize: 14 }, historyDate: { color: MUTED, fontSize: 10, marginTop: 4 }, historyDistance: { color: palette.accent, fontWeight: '900', fontSize: 16 },
+}));
+
+export default function CardioScreenGated() {
+  return (
+    <FocusGate>
+      <CardioScreen />
+    </FocusGate>
+  );
+}

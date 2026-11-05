@@ -61,7 +61,7 @@ const TABS: { name: string; icon: IconName; fallback: string }[] = [
   { name: 'cardio', icon: 'cardio', fallback: 'Cardio' },
   { name: 'nutrition', icon: 'nutrition', fallback: 'Nutrition' },
   { name: 'progress', icon: 'progress', fallback: 'Progress' },
-  { name: 'profile', icon: 'profile', fallback: 'Profile' },
+  // Profile lives in the top-right avatar button (see ProfileButton), not here.
 ];
 
 /* -------------------------------------------------------------------------- */
@@ -213,6 +213,8 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
   const found = visible.findIndex((v) => v.name === focusedName);
   if (found >= 0) lastFocused.current = found;
   const focusedIdx = Math.min(lastFocused.current, Math.max(count - 1, 0));
+  // Profile is opened from the avatar button, so no tab should look selected.
+  const onProfile = focusedName === 'profile';
 
   // Latest values for the (stable) PanResponder handlers.
   const latest = useRef<any>({});
@@ -370,7 +372,7 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
   if (keyboardUp) return null;
 
   const bottom = Platform.OS === 'web' ? 14 : Math.max(insets.bottom - 8, 14);
-  const shown = hover ?? focusedIdx;
+  const shown = hover ?? (onProfile ? -1 : focusedIdx);
 
   // Stop the browser from treating a horizontal drag as a page gesture.
   const webTouch: ViewStyle | null =
@@ -390,22 +392,40 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
           pointerEvents="none"
           style={[StyleSheet.absoluteFill, barStyle]}
         >
+          {/* Solid-enough base so the bar is visible even if the native blur
+              doesn't paint inside the animated (scaled) view. */}
+          <View
+            pointerEvents="none"
+            style={[
+              StyleSheet.absoluteFill,
+              {
+                borderRadius: BAR_HEIGHT / 2,
+                backgroundColor: 'rgba(22,25,36,0.62)',
+                borderWidth: 1,
+                borderColor: 'rgba(255,255,255,0.18)',
+              },
+            ]}
+          />
           <GlassBar radius={34} />
 
           {barWidth > 0 ? (
             <Animated.View
               pointerEvents="none"
-              style={[styles.lens, { width: math.lensWidth }, lensStyle]}
+              style={[
+                styles.lens,
+                { width: math.lensWidth, opacity: onProfile ? 0 : 1 },
+                lensStyle,
+              ]}
             >
               <GlassLayers
                 radius={LENS_HEIGHT / 2}
                 intensity={0}
                 blur={false}
-                wash="rgba(255,255,255,0.12)"
+                wash="rgba(255,255,255,0.22)"
               />
               <View
                 pointerEvents="none"
-                style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.accent, 0.12) }]}
+                style={[StyleSheet.absoluteFill, { backgroundColor: withAlpha(theme.accent, 0.20) }]}
               />
               <Animated.View
                 pointerEvents="none"

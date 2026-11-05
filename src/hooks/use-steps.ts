@@ -164,7 +164,7 @@ export function useSteps() {
 
     if (!ok) {
       pending.current = health;
-      patch({ status: 'denied' });
+      patch({ status: 'denied', note: health.lastError });
       return;
     }
 
