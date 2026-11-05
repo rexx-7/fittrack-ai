@@ -43,6 +43,34 @@ function routePolyline(points: { latitude: number; longitude: number }[]) {
   return points.map((p, i) => `${(offX + (xs[i] - minX) * scale).toFixed(1)},${(offY + (maxY - ys[i]) * scale).toFixed(1)}`).join(' ');
 }
 
+/** A smooth, random-looking loop for sessions without GPS. Same session, same shape. */
+function sampleRoute(seed: string) {
+  let h = 2166136261;
+  for (let i = 0; i < seed.length; i++) { h ^= seed.charCodeAt(i); h = Math.imul(h, 16777619); }
+  const rand = () => { h += 0x6D2B79F5; let t = Math.imul(h ^ (h >>> 15), 1 | h); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  const n = 9 + Math.floor(rand() * 4);
+  const phase = rand() * Math.PI * 2;
+  const ctrl: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const a = phase + (i / n) * Math.PI * 2, r = 0.45 + rand() * 0.55;
+    ctrl.push([Math.cos(a) * r * 1.25, Math.sin(a) * r]);
+  }
+  const pts: [number, number][] = [];
+  for (let i = 0; i < n; i++) {
+    const p0 = ctrl[(i + n - 1) % n], p1 = ctrl[i], p2 = ctrl[(i + 1) % n], p3 = ctrl[(i + 2) % n];
+    for (let k = 0; k < 8; k++) {
+      const t = k / 8, t2 = t * t, t3 = t2 * t;
+      pts.push([0, 1].map(d => 0.5 * ((2 * p1[d]) + (-p0[d] + p2[d]) * t + (2 * p0[d] - 5 * p1[d] + 4 * p2[d] - p3[d]) * t2 + (-p0[d] + 3 * p1[d] - 3 * p2[d] + p3[d]) * t3)) as [number, number]);
+    }
+  }
+  pts.push(pts[0]);
+  const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]);
+  const minX = Math.min(...xs), maxX = Math.max(...xs), minY = Math.min(...ys), maxY = Math.max(...ys);
+  const pad = 10, scale = Math.min((ROUTE_W - pad * 2) / (maxX - minX), (ROUTE_H - pad * 2) / (maxY - minY));
+  const offX = (ROUTE_W - (maxX - minX) * scale) / 2, offY = (ROUTE_H - (maxY - minY) * scale) / 2;
+  return pts.map(p => `${(offX + (p[0] - minX) * scale).toFixed(1)},${(offY + (p[1] - minY) * scale).toFixed(1)}`).join(' ');
+}
+
 function shareDistanceText(meters: number) { return `${(meters / 1000).toFixed(2)} km`; }
 function sharePaceText(meters: number, seconds: number) {
   if (meters < 10 || seconds <= 0) return '--:-- /km';
@@ -183,7 +211,7 @@ function CardioScreen() {
                 <Text style={styles.shareValue}>{sharePaceText(summary.distanceM, elapsedSeconds(summary, summary.endedAt))}</Text>
                 <Text style={[styles.shareLabel, styles.shareGap]}>Time</Text>
                 <Text style={styles.shareValue}>{shareTimeText(elapsedSeconds(summary, summary.endedAt))}</Text>
-                {summary.points.length > 1 ? <View style={styles.shareRoute}><Svg width="100%" height="100%" viewBox={`0 0 ${ROUTE_W} ${ROUTE_H}`} preserveAspectRatio="xMidYMid meet"><Polyline points={routePolyline(summary.points)} fill="none" stroke={palette.accent} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></Svg></View> : <View style={{ height: 28 }} />}
+                <View style={styles.shareRoute}><Svg width="100%" height="100%" viewBox={`0 0 ${ROUTE_W} ${ROUTE_H}`} preserveAspectRatio="xMidYMid meet"><Polyline points={summary.points.length > 1 ? routePolyline(summary.points) : sampleRoute(summary.id)} fill="none" stroke={palette.accent} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></Svg></View>
                 <Text style={styles.shareBrand}>FITTRACK AI</Text>
               </View>
             </ViewShot>

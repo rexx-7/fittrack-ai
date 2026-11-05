@@ -218,7 +218,7 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
 
   // Latest values for the (stable) PanResponder handlers.
   const latest = useRef<any>({});
-  latest.current = { math, visible, navigation, focusedIdx, count };
+  latest.current = { math, visible, navigation, focusedIdx, count, onProfile };
 
   const setHoverBoth = (v: number | null) => {
     hoverRef.current = v;
@@ -300,14 +300,15 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
   };
 
   const finish = () => {
-    const { math: m, focusedIdx: current } = latest.current;
+    const { math: m, focusedIdx: current, onProfile: onHiddenPage } = latest.current;
     const i = m.nearest(targetX.current);
 
     dragging.current = false;
     springLens(m.slotX(i), true);
     springPress(0);
 
-    if (i === current) {
+    // On Profile no tab is active, so tapping any tab (even the last one used) must navigate.
+    if (i === current && !onHiddenPage) {
       setHoverBoth(null);
       return;
     }
