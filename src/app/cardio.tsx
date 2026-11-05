@@ -128,17 +128,29 @@ function CardioScreen() {
   const finish = async () => {
     if (!session) return;
     const latest = await getActiveSession() || session;
+
+    const save = async () => {
+      setBusy(true);
+      try {
+        // Stopping GPS must never block saving the workout.
+        if (Platform.OS !== 'web') await stopLocationRecording().catch(() => undefined);
+        const ended: CardioSession = { ...latest, endedAt: Date.now(), elapsedBeforePause: seconds * 1000, isPaused: true, calories: estimateCalories(session.type, seconds, weightKg, session.distanceM) };
+        await saveCompletedSession(ended); await saveActiveSession(null);
+        setSession(null); setSummary(ended); await refresh();
+      } catch (e: any) {
+        Alert.alert('Could not finish workout', e?.message || 'Please try again.');
+      } finally { setBusy(false); }
+    };
+
+    // Alert buttons do nothing on web, so use the browser's confirm there.
+    if (Platform.OS === 'web') {
+      if (typeof window === 'undefined' || window.confirm('Finish workout? This saves the session to your history.')) await save();
+      return;
+    }
+
     Alert.alert('Finish workout?', 'Save this cardio session to your history?', [
       { text: 'Keep going', style: 'cancel' },
-      { text: 'Finish', style: 'destructive', onPress: async () => {
-        setBusy(true);
-        try {
-          if (Platform.OS !== 'web') await stopLocationRecording();
-          const ended: CardioSession = { ...latest, endedAt: Date.now(), elapsedBeforePause: seconds * 1000, isPaused: true, calories: estimateCalories(session.type, seconds, weightKg, session.distanceM) };
-          await saveCompletedSession(ended); await saveActiveSession(null);
-          setSession(null); setSummary(ended); await refresh();
-        } finally { setBusy(false); }
-      } },
+      { text: 'Finish', style: 'destructive', onPress: () => { void save(); } },
     ]);
   };
   const shareWorkout = async () => {
