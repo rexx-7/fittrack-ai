@@ -3,6 +3,9 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 const GOAL_KEY = '@fittrack_ai_steps_goal_v1';
 const CONNECTED_KEY = '@fittrack_ai_steps_connected_v1';
 
+/** Set when the user chooses typed / Shortcut steps over Apple Health. */
+export const PREFER_MANUAL_KEY = '@fittrack_ai_steps_prefer_manual_v1';
+
 export const DEFAULT_GOAL = 10000;
 export const MIN_GOAL = 1000;
 export const MAX_GOAL = 50000;

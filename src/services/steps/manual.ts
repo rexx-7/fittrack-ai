@@ -41,6 +41,30 @@ export async function addManualSteps(key: string, delta: number): Promise<number
   return next;
 }
 
+/** Sets a day's total (used when a Shortcut sends today's steps from Apple Health). */
+export async function setManualSteps(key: string, steps: number): Promise<number> {
+  const store = await load();
+  const next = Math.min(MAX_PER_DAY, Math.max(0, Math.round(steps)));
+
+  store[key] = next;
+
+  try {
+    await AsyncStorage.setItem(KEY, JSON.stringify(store));
+  } catch {
+    /* non-fatal */
+  }
+
+  return next;
+}
+
+/** Turns "8,234", "8234.0" or "8234 steps" into a step count, or null. */
+export function parseStepCount(value: unknown): number | null {
+  const text = Array.isArray(value) ? String(value[0] ?? '') : String(value ?? '');
+  const n = Number(text.replace(/[^0-9.]/g, ''));
+
+  return Number.isFinite(n) && text.trim() !== '' ? Math.min(MAX_PER_DAY, Math.round(n)) : null;
+}
+
 export const manualProvider: StepsProvider = {
   source: 'manual',
   label: 'Manual entry',

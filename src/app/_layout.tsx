@@ -46,6 +46,8 @@ function TabLayout() {
         <Tabs.Screen name="workout-history" options={{ href: null }} />
         <Tabs.Screen name="exercise-progress" options={{ href: null }} />
         <Tabs.Screen name="explore" options={{ href: null }} />
+        {/* Opened by the Shortcut link fittrackai://steps?count=1234 */}
+        <Tabs.Screen name="steps" options={{ href: null }} />
       </Tabs>
 
       {/* Top-right profile avatar, on every page */}

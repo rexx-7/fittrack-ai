@@ -6,7 +6,10 @@ import { AppState } from 'react-native';
 import type { DaySteps, Resolution, StepsProvider } from '../services/steps';
 import {
   GOAL_STEP,
+  PREFER_MANUAL_KEY,
   addManualSteps,
+  setManualSteps,
+  onStepsImported,
   clampGoal,
   dateKey,
   healthProvider,
@@ -18,8 +21,6 @@ import {
   saveGoal,
   DEFAULT_GOAL,
 } from '../services/steps';
-
-const PREFER_MANUAL_KEY = '@fittrack_ai_steps_prefer_manual_v1';
 
 export type StepsStatus = 'loading' | 'ready' | 'needs-connect' | 'denied';
 
@@ -189,7 +190,7 @@ export function useSteps() {
   }, [patch, refresh]);
 
   // Lets people keep using the app when health data can't be connected.
-  const useManual = useCallback(async () => {
+  const useManual = useCallback(async (note?: string) => {
     await AsyncStorage.setItem(PREFER_MANUAL_KEY, '1').catch(() => {});
 
     active.current = manualProvider;
@@ -197,7 +198,10 @@ export function useSteps() {
       status: 'ready',
       mode: 'manual',
       sourceLabel: manualProvider.label,
-      note: 'Entering steps by hand until Apple Health is available in this build.',
+      note:
+        typeof note === 'string'
+          ? note
+          : 'Entering steps by hand until Apple Health is available in this build.',
       preferManual: true,
     });
 
@@ -235,6 +239,25 @@ export function useSteps() {
     [refresh],
   );
 
+  const setManual = useCallback(
+    async (total: number) => {
+      await setManualSteps(dateKey(new Date()), total);
+      busy.current = false;
+      await refresh();
+    },
+    [refresh],
+  );
+
+  // Steps sent in by the Shortcut link (fittrackai://steps?count=...).
+  useEffect(
+    () =>
+      onStepsImported(() => {
+        const at = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+        void useManual(`Updated from your Shortcut at ${at}.`);
+      }),
+    [useManual],
+  );
+
   const changeGoal = useCallback(
     (direction: 1 | -1) => {
       const next = clampGoal(goalRef.current + direction * GOAL_STEP);
@@ -245,5 +268,5 @@ export function useSteps() {
     [patch],
   );
 
-  return { ...state, connect, openSettings, refresh, addManual, changeGoal, useManual, useHealth };
+  return { ...state, connect, openSettings, refresh, addManual, setManual, changeGoal, useManual, useHealth };
 }
