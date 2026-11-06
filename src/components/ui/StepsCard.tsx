@@ -214,6 +214,8 @@ export function StepsCard() {
         </View>
       </View>
 
+      {s.mode !== 'manual' && s.note ? <Text style={styles.note}>{s.note}</Text> : null}
+
       <Pressable onPress={s.refresh} accessibilityRole="button" accessibilityLabel="Sync steps now">
         <Text style={styles.synced}>
           {s.error ? `Couldn't sync — showing last numbers. Tap to retry.` : `${formatSynced(s.lastSynced)}  ·  Tap to sync`}

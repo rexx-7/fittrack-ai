@@ -31,8 +31,10 @@ export default function StepsImport() {
       if (steps !== null) {
         await setManualSteps(dateKey(new Date()), steps);
         await AsyncStorage.setItem(PREFER_MANUAL_KEY, '1').catch(() => {});
-        emitStepsImported();
       }
+
+      // Always tell the Steps card, so it can say what it received (or didn't).
+      emitStepsImported(steps);
 
       if (alive) router.replace('/');
     })();

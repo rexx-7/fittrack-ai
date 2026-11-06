@@ -251,11 +251,22 @@ export function useSteps() {
   // Steps sent in by the Shortcut link (fittrackai://steps?count=...).
   useEffect(
     () =>
-      onStepsImported(() => {
+      onStepsImported((steps) => {
         const at = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-        void useManual(`Updated from your Shortcut at ${at}.`);
+
+        if (steps === null) {
+          // The link arrived without a number: say so, and leave the current source alone.
+          patch({
+            note: `The Shortcut opened the app at ${at} but sent no step count. In the Shortcut, check that the link ends with count= followed by the blue Sum tag.`,
+          });
+          return;
+        }
+
+        void useManual(
+          `Updated from your Shortcut at ${at}: ${steps.toLocaleString('en-IN')} steps.`,
+        );
       }),
-    [useManual],
+    [useManual, patch],
   );
 
   const changeGoal = useCallback(
