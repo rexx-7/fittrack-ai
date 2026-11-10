@@ -6,10 +6,7 @@ import { AppState } from 'react-native';
 import type { DaySteps, Resolution, StepsProvider } from '../services/steps';
 import {
   GOAL_STEP,
-  PREFER_MANUAL_KEY,
   addManualSteps,
-  setManualSteps,
-  onStepsImported,
   clampGoal,
   dateKey,
   healthProvider,
@@ -21,6 +18,8 @@ import {
   saveGoal,
   DEFAULT_GOAL,
 } from '../services/steps';
+
+const PREFER_MANUAL_KEY = '@fittrack_ai_steps_prefer_manual_v1';
 
 export type StepsStatus = 'loading' | 'ready' | 'needs-connect' | 'denied';
 
@@ -190,7 +189,7 @@ export function useSteps() {
   }, [patch, refresh]);
 
   // Lets people keep using the app when health data can't be connected.
-  const useManual = useCallback(async (note?: string) => {
+  const useManual = useCallback(async () => {
     await AsyncStorage.setItem(PREFER_MANUAL_KEY, '1').catch(() => {});
 
     active.current = manualProvider;
@@ -198,10 +197,7 @@ export function useSteps() {
       status: 'ready',
       mode: 'manual',
       sourceLabel: manualProvider.label,
-      note:
-        typeof note === 'string'
-          ? note
-          : 'Entering steps by hand until Apple Health is available in this build.',
+      note: 'Entering steps by hand until Apple Health is available in this build.',
       preferManual: true,
     });
 
@@ -239,36 +235,6 @@ export function useSteps() {
     [refresh],
   );
 
-  const setManual = useCallback(
-    async (total: number) => {
-      await setManualSteps(dateKey(new Date()), total);
-      busy.current = false;
-      await refresh();
-    },
-    [refresh],
-  );
-
-  // Steps sent in by the Shortcut link (fittrackai://steps?count=...).
-  useEffect(
-    () =>
-      onStepsImported((steps) => {
-        const at = new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-
-        if (steps === null) {
-          // The link arrived without a number: say so, and leave the current source alone.
-          patch({
-            note: `The Shortcut opened the app at ${at} but sent no step count. In the Shortcut, check that the link ends with count= followed by the blue Sum tag.`,
-          });
-          return;
-        }
-
-        void useManual(
-          `Updated from your Shortcut at ${at}: ${steps.toLocaleString('en-IN')} steps.`,
-        );
-      }),
-    [useManual, patch],
-  );
-
   const changeGoal = useCallback(
     (direction: 1 | -1) => {
       const next = clampGoal(goalRef.current + direction * GOAL_STEP);
@@ -279,5 +245,5 @@ export function useSteps() {
     [patch],
   );
 
-  return { ...state, connect, openSettings, refresh, addManual, setManual, changeGoal, useManual, useHealth };
+  return { ...state, connect, openSettings, refresh, addManual, changeGoal, useManual, useHealth };
 }

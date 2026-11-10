@@ -19,6 +19,7 @@ import {
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
+import { recordWaterDay } from '../lib/storage';
 
 type Meal = 'Breakfast' | 'Lunch' | 'Dinner' | 'Snacks';
 
@@ -910,6 +911,8 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
     setWaterGoal(safeGoal);
     try {
       await AsyncStorage.setItem(WATER_STORAGE_KEY, JSON.stringify({ date: getLocalDate(), amount: safeAmount, goal: safeGoal }));
+      // Also remember it per day, so the weekly hydration view has history.
+      void recordWaterDay(getLocalDate(), safeAmount, safeGoal);
     } catch (error) {
       console.error('Could not save water tracker:', error);
       Alert.alert('Water tracker', 'Could not save your water intake. Please try again.');

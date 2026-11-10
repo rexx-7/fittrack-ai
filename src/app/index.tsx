@@ -10,11 +10,17 @@ import {
   View,
 } from 'react-native';
 
+import { CoachCard } from '../components/home/CoachCard';
+import { DailyStackCard } from '../components/home/DailyStackCard';
+import { QuickActions } from '../components/home/QuickActions';
+import { WeekCard } from '../components/home/WeekCard';
 import { GlassButton, GlassCard } from '../components/ui/Glass';
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { StepsCard } from '../components/ui/StepsCard';
 import { palette, themedStyles } from '../constants/themes';
+import { useFitnessData } from '../hooks/use-fitness-data';
+import { recordWaterDay } from '../lib/storage';
 
 type DayName =
   | 'Monday'
@@ -169,6 +175,10 @@ function getLatestWeight(entries: unknown): number {
 
 function HomeScreen() {
   const router = useRouter();
+
+  // Weekly summary, streak, coach insights and the daily stack all come from
+  // one shared report that reloads whenever this tab comes into focus.
+  const { data: fitness, report } = useFitnessData();
 
   const [today, setToday] = useState<DayName>(getTodayName());
 
@@ -460,6 +470,9 @@ function HomeScreen() {
           goal: safeGoal,
         }),
       );
+
+      // Also remember it per day, so the weekly hydration view has history.
+      void recordWaterDay(getLocalDate(), safeAmount, safeGoal);
     } catch (error) {
       console.warn('Could not save water tracker:', error);
     }
@@ -501,6 +514,16 @@ function HomeScreen() {
         {/* Profile avatar is the shared top-right button (see ProfileButton). */}
         <View style={styles.avatarSpacer} />
       </View>
+
+      <QuickActions />
+
+      {/* This week */}
+      {report ? (
+        <>
+          <Text style={styles.sectionTitle}>This Week 🔥</Text>
+          <WeekCard report={report} />
+        </>
+      ) : null}
 
       {/* Nutrition overview */}
       <Text style={styles.sectionTitle}>Today's Overview</Text>
@@ -675,6 +698,14 @@ function HomeScreen() {
         )}
       </GlassCard>
 
+      {/* Supplements and habits */}
+      {fitness ? (
+        <>
+          <Text style={styles.sectionTitle}>Daily Stack 💊</Text>
+          <DailyStackCard initial={fitness.habits} />
+        </>
+      ) : null}
+
       {/* Today's workout */}
       <Text style={styles.sectionTitle}>
         Today's Workout · {today}
@@ -700,6 +731,14 @@ function HomeScreen() {
           textStyle={styles.primaryButtonText}
         />
       </GlassCard>
+
+      {/* Coach insights */}
+      {report && report.insights.length > 0 ? (
+        <>
+          <Text style={styles.sectionTitle}>Coach 🧠</Text>
+          <CoachCard insights={report.insights} />
+        </>
+      ) : null}
 
       {/* Body weight */}
       <Text style={styles.sectionTitle}>Your Goal</Text>

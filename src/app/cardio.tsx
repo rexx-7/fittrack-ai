@@ -91,7 +91,8 @@ function CardioScreen() {
   const [summary, setSummary] = useState<CardioSession | null>(null);
   const [busy, setBusy] = useState(false);
   const [weightKg, setWeightKg] = useState(57);
-  const shareRef = useRef<ViewShot>(null);
+  // ViewShot can't be used as a type in the installed version, so keep the ref loose.
+  const shareRef = useRef<any>(null);
 
   const refresh = useCallback(async () => {
     const [active, past] = await Promise.all([getActiveSession(), getCardioHistory()]);

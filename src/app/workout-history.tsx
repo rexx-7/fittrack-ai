@@ -15,6 +15,7 @@ import {
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
+import { formatDurationShort } from '../lib/dates';
 
 const HISTORY_STORAGE_KEY = '@fittrack_ai_workout_history_v1';
 
@@ -28,6 +29,10 @@ type WorkoutHistoryEntry = {
   completedSets: number;
   totalSets: number;
   totalVolume: number;
+  /** Saved by newer versions of the Workout screen. */
+  durationSec?: number;
+  prs?: number;
+  notes?: string;
 };
 type Filter = 'All' | 'This week' | 'This month';
 
@@ -275,7 +280,14 @@ function WorkoutHistoryScreen() {
               <View style={styles.metricsRow}>
                 <View style={styles.metric}><Text style={styles.metricValue}>{entry.completedSets ?? 0}/{entry.totalSets ?? 0}</Text><Text style={styles.metricLabel}>Sets</Text></View>
                 <View style={styles.metric}><Text style={styles.metricValue}>{Math.round(entry.totalVolume || 0).toLocaleString()}</Text><Text style={styles.metricLabel}>Volume (kg)</Text></View>
+                {entry.durationSec ? (
+                  <View style={styles.metric}><Text style={styles.metricValue}>{formatDurationShort(entry.durationSec)}</Text><Text style={styles.metricLabel}>Time</Text></View>
+                ) : null}
               </View>
+              {entry.prs ? (
+                <Text style={styles.prLine}>🏆 {entry.prs} personal record{entry.prs === 1 ? '' : 's'}</Text>
+              ) : null}
+              {entry.notes ? <Text style={styles.noteLine}>“{entry.notes}”</Text> : null}
             </TouchableOpacity>
             {expanded && (
               <View style={styles.details}>
@@ -449,6 +461,9 @@ const styles = themedStyles(() => ({
   deleteButton: { alignSelf: 'flex-start', backgroundColor: glass.danger, borderRadius: 9, paddingVertical: 10, paddingHorizontal: 13, marginTop: 15 },
   deleteText: { color: '#FCA5A5', fontSize: 12, fontWeight: '800' },
   footer: { color: '#626979', textAlign: 'center', fontSize: 12, lineHeight: 19, marginTop: 20 },
+
+  prLine: { color: palette.accent, fontSize: 12.5, fontWeight: '800', marginTop: 12 },
+  noteLine: { color: '#9CA3AF', fontSize: 12.5, lineHeight: 18, fontStyle: 'italic', marginTop: 8 },
 }));
 
 export default function WorkoutHistoryScreenGated() {

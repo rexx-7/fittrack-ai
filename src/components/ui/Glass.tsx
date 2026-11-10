@@ -495,7 +495,7 @@ export function GlassBar({
 
 const styles = StyleSheet.create({
   backgroundRoot: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     overflow: 'hidden',
     backgroundColor: '#05060A',
   },
@@ -546,7 +546,7 @@ const styles = StyleSheet.create({
   },
 
   bar: {
-    ...StyleSheet.absoluteFillObject,
+    ...StyleSheet.absoluteFill,
     overflow: 'hidden',
   },
 });

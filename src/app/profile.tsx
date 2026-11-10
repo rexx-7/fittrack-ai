@@ -1,5 +1,5 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
@@ -17,6 +17,9 @@ import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
 import { ThemePicker } from '../components/ui/ThemePicker';
+import { ActionButton, Chip } from '../components/ui/kit';
+import { ACTIVITY_OPTIONS, ActivityLevel, Sex, suggestTargets } from '../lib/body';
+import { ROUTES } from '../lib/nav';
 
 const PROFILE_STORAGE_KEY = '@fittrack_ai_profile_v1';
 
@@ -34,6 +37,9 @@ type UserProfile = {
   carbs: string;
   fats: string;
   remindersEnabled: boolean;
+  /** Used only by the calorie estimate below. */
+  sex?: Sex;
+  activity?: ActivityLevel;
 };
 
 const DEFAULT_PROFILE: UserProfile = {
@@ -64,9 +70,11 @@ function showMessage(title: string, message: string) {
 }
 
 function ProfileScreen() {
+  const router = useRouter();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [calcNote, setCalcNote] = useState('');
 
   const updateField = <K extends keyof UserProfile>(
     key: K,
@@ -224,6 +232,46 @@ function ProfileScreen() {
         ],
       );
     }
+  };
+
+  /** Fills the calorie and macro boxes from the details above. Nothing is saved until you tap Save. */
+  const calculateTargets = () => {
+    if (!profile.sex) {
+      showMessage(
+        'Choose male or female',
+        'The calorie formula needs it. Pick one under Smart targets.',
+      );
+      return;
+    }
+
+    const result = suggestTargets({
+      sex: profile.sex,
+      age: Number(profile.age),
+      heightCm: Number(profile.height),
+      weightKg: Number(profile.currentWeight),
+      activity: profile.activity ?? 'moderate',
+      goal: profile.fitnessGoal,
+    });
+
+    if (!result) {
+      showMessage(
+        'Check your details',
+        'Enter a valid age, height (cm) and current weight (kg) first.',
+      );
+      return;
+    }
+
+    setProfile((previous) => ({
+      ...previous,
+      calories: String(result.calories),
+      protein: String(result.protein),
+      carbs: String(result.carbs),
+      fats: String(result.fats),
+    }));
+
+    setCalcNote(
+      `Your body burns roughly ${result.tdee.toLocaleString()} kcal a day (${result.bmr.toLocaleString()} at rest). The targets below are filled in. Review them, then tap Save Profile to keep them.`,
+    );
   };
 
   const currentWeight = Number(profile.currentWeight) || 0;
@@ -448,6 +496,37 @@ function ProfileScreen() {
       />
 
       <View style={styles.card}>
+        <View style={styles.smartBox}>
+          <Text style={styles.smartTitle}>✨ Smart targets</Text>
+          <Text style={styles.smartText}>
+            Not sure what to aim for? Estimate your calories and macros from your age, height, weight, activity and goal.
+          </Text>
+
+          <Text style={styles.smartLabel}>SEX (FOR THE FORMULA)</Text>
+          <View style={styles.smartChips}>
+            <Chip label="Male" active={profile.sex === 'male'} onPress={() => updateField('sex', 'male')} />
+            <Chip label="Female" active={profile.sex === 'female'} onPress={() => updateField('sex', 'female')} />
+          </View>
+
+          <Text style={styles.smartLabel}>ACTIVITY LEVEL</Text>
+          <View style={styles.smartChips}>
+            {ACTIVITY_OPTIONS.map((option) => (
+              <Chip
+                key={option.id}
+                label={option.label}
+                active={(profile.activity ?? 'moderate') === option.id}
+                onPress={() => updateField('activity', option.id)}
+              />
+            ))}
+          </View>
+          <Text style={styles.smartHint}>
+            {ACTIVITY_OPTIONS.find((o) => o.id === (profile.activity ?? 'moderate'))?.hint}
+          </Text>
+
+          <ActionButton title="Calculate my targets" variant="soft" onPress={calculateTargets} />
+          {calcNote ? <Text style={styles.smartNote}>{calcNote}</Text> : null}
+        </View>
+
         <Field
           label="Calories"
           value={profile.calories}
@@ -491,9 +570,40 @@ function ProfileScreen() {
         />
 
         <Text style={styles.helperText}>
-          These targets are saved in your profile. In the next step,
-          we'll connect them to your Nutrition and Home screens.
+          These targets drive the calorie ring and macro bars on Home and
+          Nutrition. Estimates are a starting point: after 2 to 3 weeks,
+          nudge them based on how your weight is actually trending.
         </Text>
+      </View>
+
+      {/* Tools */}
+      <SectionHeader
+        title="Tools"
+        subtitle="Everything beyond the tab bar."
+      />
+
+      <View style={styles.card}>
+        {[
+          { emoji: '📊', title: 'Insights', sub: 'Weekly report, streaks, records and badges', route: ROUTES.insights },
+          { emoji: '📏', title: 'Body measurements', sub: 'Track chest, arms, waist and more', route: ROUTES.measurements },
+          { emoji: '📸', title: 'Progress photos', sub: 'Private before and after photos', route: ROUTES.photos },
+          { emoji: '💾', title: 'Backup & restore', sub: 'Keep your data safe when switching phones', route: ROUTES.backup },
+        ].map((item, index) => (
+          <TouchableOpacity
+            key={item.title}
+            style={[styles.toolRow, index > 0 && styles.toolDivider]}
+            onPress={() => router.navigate(item.route)}
+            activeOpacity={0.7}
+            accessibilityRole="button"
+          >
+            <Text style={styles.toolEmoji}>{item.emoji}</Text>
+            <View style={styles.toolText}>
+              <Text style={styles.toolTitle}>{item.title}</Text>
+              <Text style={styles.toolSub}>{item.sub}</Text>
+            </View>
+            <Text style={styles.toolArrow}>›</Text>
+          </TouchableOpacity>
+        ))}
       </View>
 
       {/* Appearance */}
@@ -994,6 +1104,29 @@ const styles = themedStyles(() => ({
     marginTop: 26,
     lineHeight: 16,
   },
+
+  smartBox: {
+    backgroundColor: glass.tint,
+    borderColor: glass.tintEdge,
+    borderWidth: 1,
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 18,
+  },
+  smartTitle: { color: '#FFFFFF', fontSize: 16, fontWeight: '800' },
+  smartText: { color: '#C3C7D1', fontSize: 12.5, lineHeight: 19, marginTop: 6, marginBottom: 14 },
+  smartLabel: { color: '#858B99', fontSize: 10, fontWeight: '800', letterSpacing: 1.3, marginBottom: 8 },
+  smartChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginBottom: 12 },
+  smartHint: { color: '#858B99', fontSize: 12, marginBottom: 14, marginTop: -2 },
+  smartNote: { color: '#C3C7D1', fontSize: 12.5, lineHeight: 19, marginTop: 12 },
+
+  toolRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 13 },
+  toolDivider: { borderTopWidth: 1, borderTopColor: glass.edge },
+  toolEmoji: { fontSize: 22 },
+  toolText: { flex: 1 },
+  toolTitle: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },
+  toolSub: { color: '#858B99', fontSize: 12, marginTop: 3, lineHeight: 17 },
+  toolArrow: { color: palette.accent, fontSize: 24, fontWeight: '700' },
 }));
 
 export default function ProfileScreenGated() {

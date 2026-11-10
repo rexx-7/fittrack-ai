@@ -1,10 +1,10 @@
-import React, { useState } from 'react';
-import { Pressable, Text, TextInput, View } from 'react-native';
+import React from 'react';
+import { Pressable, Text, View } from 'react-native';
 
 import { useSteps } from '../../hooks/use-steps';
 import { glass } from '../../constants/glassTheme';
 import { palette, themedStyles } from '../../constants/themes';
-import { estimateDistanceKm, estimateKcal, parseStepCount } from '../../services/steps';
+import { estimateDistanceKm, estimateKcal } from '../../services/steps';
 import { GlassButton, GlassCard } from './Glass';
 
 const DAY_LETTERS = ['S', 'M', 'T', 'W', 'T', 'F', 'S'];
@@ -24,7 +24,6 @@ function formatSynced(date: Date | null): string {
 
 export function StepsCard() {
   const s = useSteps();
-  const [typed, setTyped] = useState('');
 
   const pct = s.goal > 0 ? Math.min(1, s.today / s.goal) : 0;
   const remaining = Math.max(0, s.goal - s.today);
@@ -71,7 +70,7 @@ export function StepsCard() {
             <Pressable onPress={s.connect} accessibilityRole="button">
               <Text style={styles.link}>Try again</Text>
             </Pressable>
-            <Pressable onPress={() => s.useManual()} accessibilityRole="button">
+            <Pressable onPress={s.useManual} accessibilityRole="button">
               <Text style={styles.link}>Enter steps manually instead</Text>
             </Pressable>
           </>
@@ -153,31 +152,6 @@ export function StepsCard() {
             ))}
           </View>
 
-          <View style={styles.setRow}>
-            <TextInput
-              value={typed}
-              onChangeText={setTyped}
-              keyboardType="number-pad"
-              placeholder="Set today's total, e.g. 8234"
-              placeholderTextColor="#777D8B"
-              style={styles.setInput}
-              returnKeyType="done"
-            />
-            <Pressable
-              onPress={() => {
-                const n = parseStepCount(typed);
-                if (n === null) return;
-                void s.setManual(n);
-                setTyped('');
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="Set today's steps"
-              style={({ pressed }) => [styles.setBtn, pressed && styles.pressed]}
-            >
-              <Text style={styles.chipText}>Set</Text>
-            </Pressable>
-          </View>
-
           {s.note ? <Text style={styles.note}>{s.note}</Text> : null}
 
           {s.preferManual ? (
@@ -213,8 +187,6 @@ export function StepsCard() {
           </Pressable>
         </View>
       </View>
-
-      {s.mode !== 'manual' && s.note ? <Text style={styles.note}>{s.note}</Text> : null}
 
       <Pressable onPress={s.refresh} accessibilityRole="button" accessibilityLabel="Sync steps now">
         <Text style={styles.synced}>
@@ -337,31 +309,6 @@ const styles = themedStyles(() => ({
     color: palette.accent,
     fontSize: 14,
     fontWeight: '700',
-  },
-  setRow: {
-    marginTop: 12,
-    flexDirection: 'row',
-    gap: 10,
-  },
-  setInput: {
-    flex: 1,
-    color: '#FFFFFF',
-    fontSize: 14,
-    paddingHorizontal: 14,
-    paddingVertical: 11,
-    borderRadius: 14,
-    backgroundColor: glass.fillRaised,
-    borderWidth: 1,
-    borderColor: glass.tintEdge,
-  },
-  setBtn: {
-    paddingHorizontal: 22,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: 14,
-    backgroundColor: glass.tint,
-    borderWidth: 1,
-    borderColor: glass.tintEdge,
   },
   note: {
     marginTop: 10,

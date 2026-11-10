@@ -1,7 +1,7 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { VideoView, useVideoPlayer } from 'expo-video';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,6 +20,28 @@ import exerciseCatalogue from '../data/exerciseCatalogue.json';
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
+import { RestTimer } from '../components/ui/RestTimer';
+import { evaluateAchievements, newlyEarned } from '../lib/achievements';
+import { emptyData } from '../lib/data';
+import { formatClock, formatDurationShort, shortDate } from '../lib/dates';
+import { notify } from '../lib/dialogs';
+import {
+  Workout,
+  describePR,
+  describeSets,
+  formatKg,
+  incrementFor,
+  lastSession,
+  normalizeHistory,
+  parseRepRange,
+  platesPerSide,
+  prsForWorkout,
+  suggestNext,
+  titleCase,
+} from '../lib/fitness';
+import { KEYS } from '../lib/keys';
+import { writeJSON } from '../lib/storage';
+import { TemplatePick, planWorkout } from '../lib/templates';
 
 // Public ImageKit delivery endpoint. No private API key belongs in this app.
 const IMAGEKIT_ENDPOINT = 'https://ik.imagekit.io/rexy';
@@ -74,6 +96,8 @@ type Exercise = {
   equipment?: string;
   description?: string;
   instructions?: string[];
+  /** Target reps per set, e.g. "8-12". Used for overload suggestions. */
+  repRange?: string;
 };
 
 type CatalogueExercise = {
@@ -170,7 +194,14 @@ type WorkoutHistoryEntry = {
   completedSets: number;
   totalSets: number;
   totalVolume: number;
+  /** 2 = only ticked sets count (set by this version onwards). */
+  v?: number;
+  durationSec?: number;
+  notes?: string;
+  prs?: number;
 };
+
+const REST_OPTIONS = [45, 60, 90, 120, 180];
 
 const DAYS = [
   'Monday',
@@ -283,6 +314,75 @@ function createExercise(name: string, muscle: string, catalogueItem?: (typeof CA
   };
 }
 
+/** A starter exercise from a template, with sets filled in from your last session. */
+function createTemplateExercise(
+  pick: TemplatePick,
+  item: (typeof CATALOGUE_EXERCISES)[number],
+  lastSets?: { weight: number; reps: number }[]
+): Exercise {
+  const [lo, hi] = parseRepRange(pick.repRange);
+  const base = createExercise(item.name, pick.group, item);
+  const suggestion = lastSets
+    ? suggestNext(lastSets, { lo, hi, inc: incrementFor(item.equipment, pick.group) })
+    : null;
+
+  const weight = suggestion ? suggestion.weight : 0;
+  const reps = suggestion ? suggestion.reps : Math.round((lo + hi) / 2);
+
+  return {
+    ...base,
+    repRange: pick.repRange,
+    sets: Array.from({ length: pick.sets }, () => ({
+      weight: String(weight),
+      reps: String(reps),
+      completed: false,
+    })),
+  };
+}
+
+/** Counts up from when the workout started. Ticks on its own so the screen doesn't re-render every second. */
+function ElapsedClock({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  return <Text style={styles.clockText}>{formatClock((now - since) / 1000)}</Text>;
+}
+
+/** What you did last time, plus a nudge for what to try today. */
+function OverloadHint({
+  dateLabel,
+  summary,
+  suggestion,
+  onApply,
+}: {
+  dateLabel: string;
+  summary: string;
+  suggestion: { label: string } | null;
+  onApply: () => void;
+}) {
+  return (
+    <View style={styles.hintBox}>
+      <Text style={styles.hintLabel}>LAST TIME · {dateLabel.toUpperCase()}</Text>
+      <Text style={styles.hintSets}>{summary}</Text>
+      {suggestion ? (
+        <TouchableOpacity
+          style={styles.hintApply}
+          onPress={onApply}
+          accessibilityRole="button"
+          accessibilityLabel={`Apply suggestion: ${suggestion.label}`}
+        >
+          <Text style={styles.hintApplyText}>💡 {suggestion.label}</Text>
+          <Text style={styles.hintApplyAction}>APPLY</Text>
+        </TouchableOpacity>
+      ) : null}
+    </View>
+  );
+}
+
 function getTodayName() {
   const today = new Date().getDay();
   const names = [
@@ -376,6 +476,16 @@ function WorkoutScreen() {
   const [editingPlan, setEditingPlan] = useState(false);
   const [loadingPlan, setLoadingPlan] = useState(true);
   const [saveStatus, setSaveStatus] = useState('Loading plan...');
+  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [historyRecords, setHistoryRecords] = useState<Workout[]>([]);
+  const [rest, setRest] = useState<{ endsAt: number; total: number } | null>(null);
+  const [restPrefs, setRestPrefs] = useState<{ seconds: number; auto: boolean }>({
+    seconds: 90,
+    auto: true,
+  });
+  const [clockStart, setClockStart] = useState<number | null>(null);
+  const [notes, setNotes] = useState('');
+  const [metaLoaded, setMetaLoaded] = useState(false);
 
   const exercises = sessions[selectedDay] ?? [];
   const selectedMuscles = plan[selectedDay] ?? [];
@@ -395,6 +505,8 @@ function WorkoutScreen() {
         }
       } catch (error) {
         console.error('Could not load workout sessions:', error);
+      } finally {
+        if (mounted) setSessionsLoaded(true);
       }
     }
 
@@ -405,11 +517,84 @@ function WorkoutScreen() {
   }, []);
 
   // Automatically save active sessions whenever they change.
+  // (Not until the saved sessions have loaded, or an empty first render could
+  // overwrite them.)
   useEffect(() => {
+    if (!sessionsLoaded) return;
+
     AsyncStorage.setItem(SESSION_STORAGE_KEY, JSON.stringify(sessions)).catch(
       (error) => console.error('Could not save workout sessions:', error)
     );
-  }, [sessions]);
+  }, [sessions, sessionsLoaded]);
+
+  // Past workouts power the "last time" hints and personal-record detection.
+  const loadHistoryRecords = useCallback(async () => {
+    try {
+      const saved = await AsyncStorage.getItem(HISTORY_STORAGE_KEY);
+      setHistoryRecords(normalizeHistory(saved ? JSON.parse(saved) : []));
+    } catch (error) {
+      console.warn('Could not read workout history:', error);
+    }
+  }, []);
+
+  useFocusEffect(
+    useCallback(() => {
+      void loadHistoryRecords();
+    }, [loadHistoryRecords])
+  );
+
+  // Rest-timer preferences, and the in-progress workout clock and notes.
+  useEffect(() => {
+    let mounted = true;
+
+    async function loadExtras() {
+      try {
+        const prefsRaw = await AsyncStorage.getItem(KEYS.restPrefs);
+        if (prefsRaw) {
+          const p = JSON.parse(prefsRaw) as { seconds?: number; auto?: boolean };
+          if (mounted) {
+            setRestPrefs({
+              seconds: REST_OPTIONS.includes(p.seconds as number) ? (p.seconds as number) : 90,
+              auto: p.auto !== false,
+            });
+          }
+        }
+
+        const metaRaw = await AsyncStorage.getItem(KEYS.workoutClock);
+        if (metaRaw) {
+          const m = JSON.parse(metaRaw) as { startedAt?: number | null; notes?: string };
+          const fresh =
+            typeof m.startedAt === 'number' && Date.now() - m.startedAt < 12 * 3600 * 1000;
+          if (mounted) {
+            if (fresh) setClockStart(m.startedAt as number);
+            if (typeof m.notes === 'string') setNotes(m.notes);
+          }
+        }
+      } catch (error) {
+        console.warn('Could not load workout extras:', error);
+      } finally {
+        if (mounted) setMetaLoaded(true);
+      }
+    }
+
+    loadExtras();
+    return () => {
+      mounted = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!metaLoaded) return;
+
+    const timer = setTimeout(() => {
+      AsyncStorage.setItem(
+        KEYS.workoutClock,
+        JSON.stringify({ startedAt: clockStart, notes })
+      ).catch((error) => console.warn('Could not save workout clock:', error));
+    }, 400);
+
+    return () => clearTimeout(timer);
+  }, [clockStart, notes, metaLoaded]);
 
   useEffect(() => {
     let mounted = true;
@@ -554,6 +739,17 @@ function WorkoutScreen() {
   }
 
   function toggleSet(exerciseId: string, setIndex: number) {
+    const target = exercises.find((exercise) => exercise.id === exerciseId)?.sets[setIndex];
+    const willComplete = !!target && !target.completed;
+
+    if (willComplete) {
+      // First tick starts the workout clock; every tick starts the rest timer.
+      setClockStart((current) => current ?? Date.now());
+      if (restPrefs.auto) {
+        setRest({ endsAt: Date.now() + restPrefs.seconds * 1000, total: restPrefs.seconds });
+      }
+    }
+
     updateCurrentSession((current) =>
       current.map((exercise) =>
         exercise.id === exerciseId
@@ -568,6 +764,94 @@ function WorkoutScreen() {
           : exercise
       )
     );
+  }
+
+  function updateRestPrefs(partial: Partial<{ seconds: number; auto: boolean }>) {
+    const next = { ...restPrefs, ...partial };
+    setRestPrefs(next);
+    void writeJSON(KEYS.restPrefs, next);
+  }
+
+  function adjustRest(deltaSec: number) {
+    setRest((current) => {
+      if (!current) return current;
+      const base = Math.max(current.endsAt, Date.now());
+      return {
+        endsAt: Math.max(Date.now() + 1000, base + deltaSec * 1000),
+        total: Math.max(10, current.total + deltaSec),
+      };
+    });
+  }
+
+  const dismissRest = useCallback(() => setRest(null), []);
+
+  function applySuggestion(exerciseId: string, suggestion: { weight: number; reps: number }) {
+    updateCurrentSession((current) =>
+      current.map((exercise) =>
+        exercise.id === exerciseId
+          ? {
+              ...exercise,
+              sets: exercise.sets.map((set) =>
+                set.completed
+                  ? set
+                  : { ...set, weight: String(suggestion.weight), reps: String(suggestion.reps) }
+              ),
+            }
+          : exercise
+      )
+    );
+  }
+
+  function autoBuild() {
+    const built: Exercise[] = [];
+
+    planWorkout(selectedMuscles).forEach((pick) => {
+      const item = CATALOGUE_EXERCISES.find(
+        (candidate) => exerciseNameKey(candidate.name) === exerciseNameKey(pick.name)
+      );
+      // Not in the catalogue: skip it rather than add an exercise with no demo.
+      if (!item) return;
+
+      const last = lastSession(historyRecords, item.name);
+      built.push(createTemplateExercise(pick, item, last?.sets));
+    });
+
+    if (built.length === 0) {
+      notify('Nothing to build', 'Pick at least one muscle group for this day first (Edit plan).');
+      return;
+    }
+
+    updateCurrentSession(() => built);
+    setShowExerciseList(false);
+  }
+
+  /** Last session summary + suggestion for one exercise, or null if never done. */
+  function hintFor(exercise: Exercise) {
+    const last = lastSession(historyRecords, exercise.name);
+    if (!last) return null;
+
+    const [lo, hi] = parseRepRange(exercise.repRange);
+    const suggestion = suggestNext(last.sets, {
+      lo,
+      hi,
+      inc: incrementFor(exercise.equipment, exercise.muscle),
+    });
+
+    return { last, suggestion };
+  }
+
+  /** "Plates per side" for barbell lifts, based on the heaviest set. */
+  function plateLine(exercise: Exercise): string | null {
+    const eq = (exercise.equipment ?? '').toLowerCase();
+    if (!/barbell/.test(eq) || /ez/.test(eq)) return null;
+
+    const top = Math.max(0, ...exercise.sets.map((set) => Number(set.weight) || 0));
+    const result = platesPerSide(top);
+    if (!result || result.plates.length === 0) return null;
+
+    return `Plates per side for ${formatKg(top)} kg (20 kg bar): ${result.plates
+      .map(formatKg)
+      .join(' + ')}${result.leftover > 0 ? ` (+${formatKg(result.leftover)} short)` : ''}`;
   }
 
   function addSet(exerciseId: string) {
@@ -599,12 +883,15 @@ function WorkoutScreen() {
 
   async function finishWorkout() {
     if (exercises.length === 0) {
-      const message = 'Add an exercise before finishing your workout.';
-      if (Platform.OS === 'web') {
-        window.alert(message);
-      } else {
-        Alert.alert('No exercises', message);
-      }
+      notify('No exercises', 'Add an exercise before finishing your workout.');
+      return;
+    }
+
+    if (completedSets === 0) {
+      notify(
+        'No sets completed yet',
+        'Tick off at least one set (the ○ button) before finishing, so your workout counts toward your progress.'
+      );
       return;
     }
 
@@ -620,31 +907,62 @@ function WorkoutScreen() {
         history = parsed as WorkoutHistoryEntry[];
       }
 
+      const now = Date.now();
+      const elapsedSec = clockStart !== null ? Math.round((now - clockStart) / 1000) : 0;
+      // Ignore a clock that was clearly forgotten (under a minute, or over 6 hours).
+      const durationSec = elapsedSec >= 60 && elapsedSec <= 6 * 3600 ? elapsedSec : undefined;
+
       const completedWorkout: WorkoutHistoryEntry = {
-        id: `${Date.now()}`,
-        date: new Date().toISOString(),
+        id: `${now}`,
+        date: new Date(now).toISOString(),
         day: selectedDay,
         exercises: JSON.parse(JSON.stringify(exercises)) as Exercise[],
         completedSets,
         totalSets,
         totalVolume: Math.round(totalVolume),
+        v: 2,
+        ...(durationSec ? { durationSec } : {}),
+        ...(notes.trim() ? { notes: notes.trim() } : {}),
       };
 
-      await AsyncStorage.setItem(
-        HISTORY_STORAGE_KEY,
-        JSON.stringify([completedWorkout, ...history])
-      );
+      // Work out records and badges first, so they can be celebrated below.
+      const prior = normalizeHistory(history);
+      const added = normalizeHistory([completedWorkout])[0];
+      const prs = added ? prsForWorkout(prior, added) : [];
+      const unlocked = added
+        ? newlyEarned(
+            evaluateAchievements(emptyData({ workouts: prior, plan })),
+            evaluateAchievements(emptyData({ workouts: [...prior, added], plan }))
+          )
+        : [];
 
-      const successMessage =
-        `Exercises: ${exercises.length}\n` +
-        `Completed sets: ${completedSets}/${totalSets}\n` +
-        `Training volume: ${Math.round(totalVolume).toLocaleString()} kg\n\n` +
-        'Workout saved to your history on this device.';
+      if (prs.length > 0) completedWorkout.prs = prs.length;
 
-      if (Platform.OS === 'web') {
-        window.alert(`${selectedDay} workout completed!\n\n${successMessage}`);
-        // Keep the exercises in the weekly plan, but reset completed
-        // checkboxes so the workout is ready for the next session.
+      const nextHistory = [completedWorkout, ...history];
+      await AsyncStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(nextHistory));
+      setHistoryRecords(normalizeHistory(nextHistory));
+
+      const lines = [
+        `Exercises: ${exercises.length}`,
+        `Completed sets: ${completedSets}/${totalSets}`,
+        `Training volume: ${Math.round(totalVolume).toLocaleString()} kg`,
+      ];
+      if (durationSec) lines.push(`Time: ${formatDurationShort(durationSec)}`);
+      if (prs.length > 0) {
+        lines.push('', `🏆 New personal records (${prs.length}):`);
+        prs.slice(0, 5).forEach((pr) =>
+          lines.push(`• ${describePR({ ...pr, exercise: titleCase(pr.exercise) })}`)
+        );
+      }
+      if (unlocked.length > 0) {
+        lines.push('', `🎖 Unlocked: ${unlocked.map((b) => `${b.emoji} ${b.title}`).join(', ')}`);
+      }
+      lines.push('', 'Workout saved to your history on this device.');
+      const successMessage = lines.join('\n');
+
+      // Keep the exercises in the weekly plan, but reset the checkboxes, timers
+      // and notes so the workout is ready for the next session.
+      const resetForNextSession = () => {
         updateCurrentSession((current) =>
           current.map((exercise) => ({
             ...exercise,
@@ -655,40 +973,30 @@ function WorkoutScreen() {
           }))
         );
         setShowExerciseList(false);
+        setRest(null);
+        setClockStart(null);
+        setNotes('');
+      };
+
+      if (Platform.OS === 'web') {
+        window.alert(`${selectedDay} workout completed!\n\n${successMessage}`);
+        resetForNextSession();
       } else {
         Alert.alert(`${selectedDay} workout completed!`, successMessage, [
-          {
-            text: 'OK',
-            onPress: () => {
-              // Keep the exercises in the weekly plan, but reset completed
-              // checkboxes so the workout is ready for the next session.
-              updateCurrentSession((current) =>
-                current.map((exercise) => ({
-                  ...exercise,
-                  sets: exercise.sets.map((set) => ({
-                    ...set,
-                    completed: false,
-                  })),
-                }))
-              );
-              setShowExerciseList(false);
-            },
-          },
+          { text: 'OK', onPress: resetForNextSession },
         ]);
       }
     } catch (error) {
       console.error('Failed to save workout:', error);
-      const message =
-        'Could not save workout. Your workout has not been cleared. Please try again.';
-      if (Platform.OS === 'web') {
-        window.alert(message);
-      } else {
-        Alert.alert('Could not save workout', message);
-      }
+      notify(
+        'Could not save workout',
+        'Could not save workout. Your workout has not been cleared. Please try again.'
+      );
     }
   }
 
   return (
+    <View style={styles.root}>
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.container}
@@ -829,6 +1137,79 @@ function WorkoutScreen() {
         </View>
       </View>
 
+      {exercises.length > 0 && (
+        <View style={styles.sessionBar}>
+          <View style={styles.sessionRow}>
+            <View>
+              <Text style={styles.sessionLabel}>WORKOUT TIME</Text>
+              {clockStart !== null ? (
+                <ElapsedClock since={clockStart} />
+              ) : (
+                <TouchableOpacity
+                  onPress={() => setClockStart(Date.now())}
+                  accessibilityRole="button"
+                  accessibilityLabel="Start the workout timer"
+                >
+                  <Text style={styles.clockStart}>▶ Start timer</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+            <View style={styles.restHeading}>
+              <Text style={styles.sessionLabel}>REST BETWEEN SETS</Text>
+              <Text style={styles.restHint}>
+                {restPrefs.auto ? 'Starts when you tick a set' : 'Auto-start is off'}
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.restChips}>
+            {REST_OPTIONS.map((seconds) => (
+              <TouchableOpacity
+                key={seconds}
+                onPress={() => updateRestPrefs({ seconds })}
+                style={[styles.restChip, restPrefs.seconds === seconds && styles.restChipActive]}
+                accessibilityRole="button"
+                accessibilityState={{ selected: restPrefs.seconds === seconds }}
+              >
+                <Text
+                  style={[
+                    styles.restChipText,
+                    restPrefs.seconds === seconds && styles.restChipTextActive,
+                  ]}
+                >
+                  {formatClock(seconds)}
+                </Text>
+              </TouchableOpacity>
+            ))}
+            <TouchableOpacity
+              onPress={() => updateRestPrefs({ auto: !restPrefs.auto })}
+              style={[styles.restChip, restPrefs.auto && styles.restChipActive]}
+              accessibilityRole="button"
+              accessibilityState={{ selected: restPrefs.auto }}
+            >
+              <Text style={[styles.restChipText, restPrefs.auto && styles.restChipTextActive]}>
+                {restPrefs.auto ? 'Auto ✓' : 'Auto off'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
+
+      {!loadingPlan && selectedMuscles.length > 0 && exercises.length === 0 && !showExerciseList && (
+        <TouchableOpacity
+          style={styles.autoBuildButton}
+          onPress={autoBuild}
+          accessibilityRole="button"
+          accessibilityLabel={`Auto-build ${selectedDay}'s workout`}
+        >
+          <Text style={styles.autoBuildTitle}>⚡ Auto-build {selectedDay}'s workout</Text>
+          <Text style={styles.autoBuildText}>
+            Adds {planWorkout(selectedMuscles).length} well-chosen exercises for{' '}
+            {selectedMuscles.join(' + ')}, with sets and rep targets. If you have trained them before, your last weights are filled in.
+          </Text>
+        </TouchableOpacity>
+      )}
+
       {loadingPlan && (
         <View style={styles.loadingCard}>
           <ActivityIndicator color={palette.accent} />
@@ -865,6 +1246,23 @@ function WorkoutScreen() {
               <Text style={styles.removeText}>Remove</Text>
             </TouchableOpacity>
           </View>
+
+          {/* Last time + what to try today, right under the title where it is seen first. */}
+          {(() => {
+            const hint = hintFor(exercise);
+            if (!hint) return null;
+
+            return (
+              <OverloadHint
+                dateLabel={shortDate(hint.last.dateKey)}
+                summary={describeSets(hint.last.sets)}
+                suggestion={hint.suggestion}
+                onApply={() =>
+                  hint.suggestion && applySuggestion(exercise.id, hint.suggestion)
+                }
+              />
+            );
+          })()}
 
           <View style={styles.exerciseMediaRow}>
             <View style={[styles.exerciseMediaCard, styles.exerciseDemoFullWidth]}>
@@ -978,6 +1376,10 @@ function WorkoutScreen() {
             </View>
           ))}
 
+          {plateLine(exercise) ? (
+            <Text style={styles.plateText}>🏋️ {plateLine(exercise)}</Text>
+          ) : null}
+
           <TouchableOpacity
             style={styles.addSetButton}
             onPress={() => addSet(exercise.id)}
@@ -1052,6 +1454,19 @@ function WorkoutScreen() {
       )}
 
       {exercises.length > 0 && (
+        <TextInput
+          style={styles.notesInput}
+          value={notes}
+          onChangeText={setNotes}
+          placeholder="Session notes (optional): how it felt, what to change next time"
+          placeholderTextColor="#858B99"
+          multiline
+          maxLength={500}
+          accessibilityLabel="Session notes"
+        />
+      )}
+
+      {exercises.length > 0 && (
         <TouchableOpacity style={styles.finishButton} onPress={finishWorkout}>
           <Text style={styles.finishButtonText}>Finish Workout</Text>
         </TouchableOpacity>
@@ -1062,6 +1477,14 @@ function WorkoutScreen() {
         are saved to your workout history.
       </Text>
     </ScrollView>
+
+    <RestTimer
+      endsAt={rest ? rest.endsAt : null}
+      totalSec={rest ? rest.total : 0}
+      onAdjust={adjustRest}
+      onDismiss={dismissRest}
+    />
+    </View>
   );
 }
 
@@ -1651,6 +2074,96 @@ const styles = themedStyles(() => ({
     fontSize: 12,
     lineHeight: 19,
     marginTop: 28,
+  },
+
+  root: { flex: 1 },
+
+  sessionBar: {
+    backgroundColor: glass.fill, ...glass.web,
+    borderWidth: 1,
+    borderColor: glass.edge, ...glass.lit,
+    borderRadius: 18,
+    padding: 14,
+    marginBottom: 18,
+  },
+  sessionRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 12,
+  },
+  sessionLabel: {
+    color: palette.accent,
+    fontSize: 10,
+    fontWeight: '800',
+    letterSpacing: 1.5,
+  },
+  clockText: { color: '#FFFFFF', fontSize: 26, fontWeight: '800', marginTop: 4 },
+  clockStart: { color: '#E5E7EB', fontSize: 15, fontWeight: '800', marginTop: 9 },
+  restHeading: { alignItems: 'flex-end', flexShrink: 1 },
+  restHint: { color: '#858B99', fontSize: 11, marginTop: 4 },
+  restChips: { flexDirection: 'row', flexWrap: 'wrap', gap: 8, marginTop: 12 },
+  restChip: {
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    backgroundColor: glass.fillRaised,
+    borderWidth: 1,
+    borderColor: glass.edge,
+  },
+  restChipActive: { backgroundColor: glass.tint, borderColor: palette.accent },
+  restChipText: { color: '#C3C7D1', fontSize: 12, fontWeight: '800' },
+  restChipTextActive: { color: palette.accent },
+
+  autoBuildButton: {
+    backgroundColor: glass.tint,
+    borderWidth: 1,
+    borderColor: palette.accent,
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 18,
+  },
+  autoBuildTitle: { color: palette.accent, fontSize: 16, fontWeight: '800' },
+  autoBuildText: { color: '#C3C7D1', fontSize: 13, lineHeight: 20, marginTop: 7 },
+
+  hintBox: {
+    backgroundColor: glass.fillInset,
+    borderRadius: 14,
+    padding: 12,
+    marginBottom: 14,
+  },
+  hintLabel: { color: '#858B99', fontSize: 10, fontWeight: '800', letterSpacing: 1.2 },
+  hintSets: { color: '#E5E7EB', fontSize: 14, fontWeight: '700', marginTop: 5 },
+  hintApply: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 10,
+    marginTop: 10,
+    paddingVertical: 9,
+    paddingHorizontal: 12,
+    borderRadius: 11,
+    backgroundColor: glass.tint,
+    borderWidth: 1,
+    borderColor: glass.tintEdge,
+  },
+  hintApplyText: { flex: 1, color: '#E5E7EB', fontSize: 12.5, fontWeight: '700', lineHeight: 18 },
+  hintApplyAction: { color: palette.accent, fontSize: 11, fontWeight: '900', letterSpacing: 1 },
+
+  plateText: { color: '#858B99', fontSize: 12, lineHeight: 18, marginTop: 8 },
+
+  notesInput: {
+    minHeight: 70,
+    backgroundColor: glass.fillInset,
+    borderColor: glass.edge,
+    borderWidth: 1,
+    borderRadius: 14,
+    padding: 14,
+    color: '#FFFFFF',
+    fontSize: 14,
+    lineHeight: 20,
+    textAlignVertical: 'top',
+    marginTop: 8,
   },
 }));
 
