@@ -43,7 +43,8 @@
       [
         "@kingstinct/react-native-healthkit",
         {
-          "NSHealthShareUsageDescription": "FitTrack AI reads your daily step count from Apple Health, including steps recorded by your Apple Watch, to show your progress."
+          "NSHealthShareUsageDescription": "FitTrack AI reads your daily step count from Apple Health, including steps recorded by your Apple Watch, to show your progress.",
+          "NSHealthUpdateUsageDescription": "FitTrack AI writes completed workouts and active energy burned to Apple Health."
         }
       ],
       "react-native-health-connect",
@@ -92,6 +93,7 @@
       "bundleIdentifier": "com.rexx7.fittrackai",
       "infoPlist": {
         "NSHealthShareUsageDescription": "FitTrack AI reads your daily step count from Apple Health, including steps recorded by your Apple Watch, to show your progress.",
+        "NSHealthUpdateUsageDescription": "FitTrack AI writes completed workouts and active energy burned to Apple Health.",
         "NSLocationWhenInUseUsageDescription": "FitTrack AI uses your location to record cardio routes and calculate distance and pace.",
         "NSLocationAlwaysAndWhenInUseUsageDescription": "FitTrack AI uses your location during an active cardio workout, including when your screen is locked.",
         "UIBackgroundModes": [
