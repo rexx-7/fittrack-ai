@@ -30,12 +30,15 @@ export function Screen({
   subtitle,
   eyebrow = 'FITTRACK AI',
   back = true,
+  scrollEnabled = true,
   children,
 }: {
   title: string;
   subtitle?: string;
   eyebrow?: string;
   back?: boolean;
+  /** Turn off while dragging something (like a map) inside the page. */
+  scrollEnabled?: boolean;
   children: React.ReactNode;
 }) {
   const router = useRouter();
@@ -51,6 +54,7 @@ export function Screen({
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
       showsVerticalScrollIndicator={false}
+      scrollEnabled={scrollEnabled}
     >
       {back ? (
         <TouchableOpacity

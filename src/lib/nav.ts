@@ -15,4 +15,6 @@ export const ROUTES = {
   measurements: '/measurements' as never,
   photos: '/photos' as never,
   backup: '/backup' as never,
+  cardio: '/cardio' as never,
+  territory: '/territory' as never,
 };

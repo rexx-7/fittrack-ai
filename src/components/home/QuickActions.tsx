@@ -8,6 +8,7 @@ import { ROUTES } from '../../lib/nav';
 
 const ACTIONS = [
   { emoji: '📊', label: 'Insights', route: ROUTES.insights },
+  { emoji: '🗺️', label: 'Territory', route: ROUTES.territory },
   { emoji: '⚖️', label: 'Log weight', route: ROUTES.progress },
   { emoji: '📏', label: 'Measure', route: ROUTES.measurements },
   { emoji: '📸', label: 'Photos', route: ROUTES.photos },
