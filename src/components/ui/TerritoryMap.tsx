@@ -14,6 +14,7 @@ import { glass } from '../../constants/glassTheme';
 import { palette, themedStyles } from '../../constants/themes';
 import {
   Bounds,
+  GeoPoint,
   Territory,
   View as MapView,
   cellPaths,
@@ -47,6 +48,8 @@ type Props = {
   attribution?: string;
   /** True while a finger is on the map, so the page can stop scrolling. */
   onTouching?: (touching: boolean) => void;
+  draftRoute?: GeoPoint[];
+  onMapTap?: (point: GeoPoint) => void;
 };
 
 function pinchDistance(e: GestureResponderEvent): number | null {
@@ -71,8 +74,14 @@ export function TerritoryMap({
   tileTemplate,
   attribution,
   onTouching,
+  draftRoute = [],
+  onMapTap,
 }: Props) {
   const [width, setWidth] = useState(0);
+  const widthRef = useRef(0);
+  const heightRef = useRef(height);
+  widthRef.current = width;
+  heightRef.current = height;
 
   // Gesture handlers are created once, so they read the latest values from refs.
   const viewRef = useRef<MapView | null>(view);
@@ -81,6 +90,8 @@ export function TerritoryMap({
   changeRef.current = onViewChange;
   const touchingRef = useRef(onTouching);
   touchingRef.current = onTouching;
+  const tapRef = useRef(onMapTap);
+  tapRef.current = onMapTap;
 
   const gesture = useRef<{ view: MapView; pinch: number | null; pinchZoom: number } | null>(null);
   const frame = useRef<number | null>(null);
@@ -134,7 +145,16 @@ export function TerritoryMap({
 
         commit(next);
       },
-      onPanResponderRelease: () => {
+      onPanResponderRelease: (e, g) => {
+        const wasTap = Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8;
+        const current = viewRef.current;
+        if (wasTap && current && widthRef.current > 0 && tapRef.current) {
+          const x = e.nativeEvent.locationX - widthRef.current / 2;
+          const y = heightRef.current / 2 - e.nativeEvent.locationY;
+          const scale = (256 * 2 ** current.zoom) / 40075016.68557849;
+          const geo = unproject(current.cx + x / scale, current.cy + y / scale);
+          tapRef.current({ ...geo, timestamp: Date.now() });
+        }
         gesture.current = null;
         touchingRef.current?.(false);
       },
@@ -172,6 +192,8 @@ export function TerritoryMap({
     return {
       cells: cellPaths(territory, view, width, height, now),
       routes: routesPath(territory.runs, view, width, height),
+      draft: draftRoute.map((p) => toScreen(view, width, height, (p.longitude * Math.PI / 180) * 6378137, 6378137 * Math.log(Math.tan(Math.PI / 4 + Math.max(-85.0511, Math.min(85.0511, p.latitude)) * Math.PI / 360)))).map((p) => `${p[0]},${p[1]}`).join(' '),
+      draftPoints: draftRoute.map((p) => toScreen(view, width, height, (p.longitude * Math.PI / 180) * 6378137, 6378137 * Math.log(Math.tan(Math.PI / 4 + Math.max(-85.0511, Math.min(85.0511, p.latitude)) * Math.PI / 360)))),
       grid: tileTemplate ? '' : gridPath(view, width, height, latitude),
       selected: selectedRun ? outlinePath(selectedRun.cells, view, width, height) : '',
       selectedStart:
@@ -192,7 +214,7 @@ export function TerritoryMap({
       tiles: tileTemplate ? visibleTiles(view, width, height) : [],
       bar: scaleBar(view, latitude),
     };
-  }, [territory, view, width, height, now, selectedRunId, tileTemplate, latitude]);
+  }, [territory, view, width, height, now, selectedRunId, tileTemplate, latitude, draftRoute]);
 
   const zoomBy = (delta: number) => {
     if (view && width > 0) onViewChange(zoomAround(view, delta, width, height));
@@ -280,6 +302,9 @@ export function TerritoryMap({
               strokeLinecap="round"
             />
           ) : null}
+
+          {layers.draft ? <Path d={`M ${layers.draft.replace(/ /g, ' L ')}`} stroke={palette.accent} strokeWidth={4} fill="none" strokeDasharray="7 5" strokeLinecap="round" /> : null}
+          {layers.draftPoints?.map((point, index) => <Circle key={`draft-${index}`} cx={point[0]} cy={point[1]} r={5} fill={palette.accent} stroke="#FFFFFF" strokeWidth={1.5} />)}
 
           {layers.selected ? (
             <Path d={layers.selected} stroke="#FFFFFF" strokeWidth={2} fill="none" />
