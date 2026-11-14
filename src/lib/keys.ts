@@ -22,6 +22,8 @@ export const KEYS = {
   restPrefs: '@fittrack_ai_rest_prefs_v1',
   workoutClock: '@fittrack_ai_workout_clock_v1',
   photosIndex: '@fittrack_ai_photos_index_v1',
+  customRoutes: '@fittrack_ai_custom_routes_v1',
+  player: '@fittrack_ai_player_v1',
 } as const;
 
 /** Each progress photo is stored under its own key: PHOTO_PREFIX + id. */

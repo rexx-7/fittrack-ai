@@ -21,6 +21,7 @@ import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
 import { RestTimer } from '../components/ui/RestTimer';
+import { WorkoutShareData, WorkoutShareModal } from '../components/workout/WorkoutShareModal';
 import { evaluateAchievements, newlyEarned } from '../lib/achievements';
 import { emptyData } from '../lib/data';
 import { formatClock, formatDurationShort, shortDate } from '../lib/dates';
@@ -486,6 +487,8 @@ function WorkoutScreen() {
   const [clockStart, setClockStart] = useState<number | null>(null);
   const [notes, setNotes] = useState('');
   const [metaLoaded, setMetaLoaded] = useState(false);
+  const [shareData, setShareData] = useState<WorkoutShareData | null>(null);
+  const [afterShare, setAfterShare] = useState<(() => void) | null>(null);
 
   const exercises = sessions[selectedDay] ?? [];
   const selectedMuscles = plan[selectedDay] ?? [];
@@ -942,24 +945,6 @@ function WorkoutScreen() {
       await AsyncStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(nextHistory));
       setHistoryRecords(normalizeHistory(nextHistory));
 
-      const lines = [
-        `Exercises: ${exercises.length}`,
-        `Completed sets: ${completedSets}/${totalSets}`,
-        `Training volume: ${Math.round(totalVolume).toLocaleString()} kg`,
-      ];
-      if (durationSec) lines.push(`Time: ${formatDurationShort(durationSec)}`);
-      if (prs.length > 0) {
-        lines.push('', `🏆 New personal records (${prs.length}):`);
-        prs.slice(0, 5).forEach((pr) =>
-          lines.push(`• ${describePR({ ...pr, exercise: titleCase(pr.exercise) })}`)
-        );
-      }
-      if (unlocked.length > 0) {
-        lines.push('', `🎖 Unlocked: ${unlocked.map((b) => `${b.emoji} ${b.title}`).join(', ')}`);
-      }
-      lines.push('', 'Workout saved to your history on this device.');
-      const successMessage = lines.join('\n');
-
       // Keep the exercises in the weekly plan, but reset the checkboxes, timers
       // and notes so the workout is ready for the next session.
       const resetForNextSession = () => {
@@ -978,14 +963,46 @@ function WorkoutScreen() {
         setNotes('');
       };
 
-      if (Platform.OS === 'web') {
-        window.alert(`${selectedDay} workout completed!\n\n${successMessage}`);
-        resetForNextSession();
-      } else {
-        Alert.alert(`${selectedDay} workout completed!`, successMessage, [
-          { text: 'OK', onPress: resetForNextSession },
-        ]);
-      }
+      // Show the finished workout as a card you can share. Resetting the
+      // checkboxes happens when the card is closed.
+      const top = exercises
+        .map((exercise) => {
+          const done = exercise.sets.filter((set) => set.completed);
+          let best: { w: number; r: number } | null = null;
+          let vol = 0;
+          done.forEach((set) => {
+            const w = parseFloat(set.weight) || 0;
+            const r = parseFloat(set.reps) || 0;
+            vol += w * r;
+            if (!best || w > best.w || (w === best.w && r > best.r)) best = { w, r };
+          });
+          const detail = !best
+            ? ''
+            : best.w > 0
+              ? `${best.w} kg × ${best.r}`
+              : best.r > 0
+                ? `${best.r} reps`
+                : '';
+          return { name: titleCase(exercise.name), detail, vol, count: done.length };
+        })
+        .filter((e) => e.count > 0)
+        .sort((a, b) => b.vol - a.vol || b.count - a.count)
+        .slice(0, 5)
+        .map(({ name, detail }) => ({ name, detail }));
+
+      setAfterShare(() => resetForNextSession);
+      setShareData({
+        day: selectedDay,
+        dateISO: new Date(now).toISOString(),
+        exerciseCount: exercises.length,
+        completedSets,
+        totalSets,
+        volumeKg: totalVolume,
+        durationSec,
+        top,
+        prs: prs.map((pr) => describePR({ ...pr, exercise: titleCase(pr.exercise) })),
+        badges: unlocked.map((b) => `${b.emoji} ${b.title}`),
+      });
     } catch (error) {
       console.error('Failed to save workout:', error);
       notify(
@@ -995,8 +1012,15 @@ function WorkoutScreen() {
     }
   }
 
+  const closeShare = () => {
+    setShareData(null);
+    if (afterShare) afterShare();
+    setAfterShare(null);
+  };
+
   return (
     <View style={styles.root}>
+    <WorkoutShareModal data={shareData} onClose={closeShare} />
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.container}

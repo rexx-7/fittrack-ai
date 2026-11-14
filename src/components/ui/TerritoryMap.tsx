@@ -11,14 +11,17 @@ import {
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { glass } from '../../constants/glassTheme';
+import { OnlineCell, freshnessOpacity } from '../../lib/online';
 import { palette, themedStyles } from '../../constants/themes';
 import {
   Bounds,
-  GeoPoint,
+  HEX_SIZE,
   Territory,
   View as MapView,
   cellPaths,
   clampZoom,
+  hexAt,
+  pxPerMetre,
   fitView,
   gridPath,
   outlinePath,
@@ -48,8 +51,47 @@ type Props = {
   attribution?: string;
   /** True while a finger is on the map, so the page can stop scrolling. */
   onTouching?: (touching: boolean) => void;
-  draftRoute?: GeoPoint[];
-  onMapTap?: (point: GeoPoint) => void;
+  /** Fill the parent instead of using `height` (full-screen map). */
+  fill?: boolean;
+  /** Called for a quick tap, with the Mercator position that was tapped. */
+  onTap?: (point: { x: number; y: number }) => void;
+  /** Extra lines drawn on top (draft route, saved route, live track). Mercator points. */
+  lines?: MapLine[];
+  /** Extra dots drawn on top (waypoints, start/finish, your position). */
+  dots?: MapDot[];
+  /** Other players' (and your online) cells. */
+  others?: OnlineCell[];
+  /** Your online id: your own cells are skipped here because they're drawn from your runs. */
+  myId?: string | null;
+  /** Hide the + / − / fit buttons (the screen supplies its own). */
+  hideControls?: boolean;
+  /** Keep the scale bar and attribution above this much bottom UI. */
+  bottomInset?: number;
+  /** Square corners and no border, for full-screen use. */
+  bare?: boolean;
+  /** Hide your own hexagons (e.g. while drawing a route). */
+  hideTerritory?: boolean;
+};
+
+export type MapLine = {
+  id: string;
+  points: { x: number; y: number }[];
+  color: string;
+  width?: number;
+  dash?: string;
+  opacity?: number;
+};
+
+export type MapDot = {
+  id: string;
+  x: number;
+  y: number;
+  color: string;
+  r?: number;
+  ring?: string;
+  /** Soft halo behind the dot. */
+  halo?: boolean;
+  label?: string;
 };
 
 function pinchDistance(e: GestureResponderEvent): number | null {
@@ -70,18 +112,28 @@ export function TerritoryMap({
   now,
   selectedRunId,
   focusRequest,
-  height = 420,
+  height: fixedHeight = 420,
   tileTemplate,
   attribution,
   onTouching,
-  draftRoute = [],
-  onMapTap,
+  fill = false,
+  onTap,
+  lines,
+  dots,
+  others,
+  myId,
+  hideControls = false,
+  bottomInset = 10,
+  bare = false,
+  hideTerritory = false,
 }: Props) {
   const [width, setWidth] = useState(0);
-  const widthRef = useRef(0);
-  const heightRef = useRef(height);
-  widthRef.current = width;
-  heightRef.current = height;
+  const [measuredH, setMeasuredH] = useState(0);
+  const height = fill ? measuredH : fixedHeight;
+  const tapRef = useRef(onTap);
+  tapRef.current = onTap;
+  const sizeRef = useRef({ w: 0, h: 0 });
+  sizeRef.current = { w: width, h: height };
 
   // Gesture handlers are created once, so they read the latest values from refs.
   const viewRef = useRef<MapView | null>(view);
@@ -90,10 +142,16 @@ export function TerritoryMap({
   changeRef.current = onViewChange;
   const touchingRef = useRef(onTouching);
   touchingRef.current = onTouching;
-  const tapRef = useRef(onMapTap);
-  tapRef.current = onMapTap;
 
-  const gesture = useRef<{ view: MapView; pinch: number | null; pinchZoom: number } | null>(null);
+  const gesture = useRef<{
+    view: MapView;
+    pinch: number | null;
+    pinchZoom: number;
+    x: number;
+    y: number;
+    at: number;
+    multi: boolean;
+  } | null>(null);
   const frame = useRef<number | null>(null);
   const pending = useRef<MapView | null>(null);
 
@@ -123,7 +181,15 @@ export function TerritoryMap({
       onPanResponderGrant: (e) => {
         const base = viewRef.current;
         if (!base) return;
-        gesture.current = { view: base, pinch: pinchDistance(e), pinchZoom: base.zoom };
+        gesture.current = {
+          view: base,
+          pinch: pinchDistance(e),
+          pinchZoom: base.zoom,
+          x: e.nativeEvent.locationX,
+          y: e.nativeEvent.locationY,
+          at: Date.now(),
+          multi: false,
+        };
         touchingRef.current?.(true);
       },
       onPanResponderMove: (e, g) => {
@@ -134,6 +200,7 @@ export function TerritoryMap({
         const d = pinchDistance(e);
 
         if (d !== null) {
+          start.multi = true;
           if (start.pinch === null) {
             // A second finger landed mid-drag: zoom from where we are now.
             start.pinch = d;
@@ -145,18 +212,30 @@ export function TerritoryMap({
 
         commit(next);
       },
-      onPanResponderRelease: (e, g) => {
-        const wasTap = Math.abs(g.dx) < 8 && Math.abs(g.dy) < 8;
-        const current = viewRef.current;
-        if (wasTap && current && widthRef.current > 0 && tapRef.current) {
-          const x = e.nativeEvent.locationX - widthRef.current / 2;
-          const y = heightRef.current / 2 - e.nativeEvent.locationY;
-          const scale = (256 * 2 ** current.zoom) / 40075016.68557849;
-          const geo = unproject(current.cx + x / scale, current.cy + y / scale);
-          tapRef.current({ ...geo, timestamp: Date.now() });
-        }
+      onPanResponderRelease: (_e, g) => {
+        const start = gesture.current;
         gesture.current = null;
         touchingRef.current?.(false);
+
+        // A short, still, single-finger touch is a tap.
+        const v = viewRef.current;
+        const { w, h } = sizeRef.current;
+        if (
+          start &&
+          v &&
+          tapRef.current &&
+          !start.multi &&
+          Math.abs(g.dx) < 8 &&
+          Math.abs(g.dy) < 8 &&
+          Date.now() - start.at < 450 &&
+          w > 0
+        ) {
+          const s = pxPerMetre(v.zoom);
+          tapRef.current({
+            x: v.cx + (start.x - w / 2) / s,
+            y: v.cy - (start.y - h / 2) / s,
+          });
+        }
       },
       onPanResponderTerminate: () => {
         gesture.current = null;
@@ -168,12 +247,14 @@ export function TerritoryMap({
   const onLayout = (e: LayoutChangeEvent) => {
     const next = Math.floor(e.nativeEvent.layout.width);
     if (next > 0 && next !== width) setWidth(next);
+    const nextH = Math.floor(e.nativeEvent.layout.height);
+    if (fill && nextH > 0 && nextH !== measuredH) setMeasuredH(nextH);
   };
 
   // Fit when asked (first load, "fit all", picking a run).
   const focusKey = focusRequest ? focusRequest.key : -1;
   useEffect(() => {
-    if (!focusRequest || width <= 0) return;
+    if (!focusRequest || width <= 0 || height <= 0) return;
     changeRef.current(fitView(focusRequest.bounds, width, height));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusKey, width, height]);
@@ -181,7 +262,7 @@ export function TerritoryMap({
   const latitude = view ? unproject(view.cx, view.cy).latitude : 0;
 
   const layers = useMemo(() => {
-    if (!view || width <= 0) return null;
+    if (!view || width <= 0 || height <= 0) return null;
 
     const selectedRun = selectedRunId
       ? territory.runs.find((r) => r.id === selectedRunId) ?? null
@@ -189,11 +270,48 @@ export function TerritoryMap({
     const newest = territory.runs.length > 0 ? territory.runs[territory.runs.length - 1] : null;
     const newestEnd = newest && newest.path.length > 0 ? newest.path[newest.path.length - 1] : null;
 
+    // Cells another player holds now: don't draw them as yours any more.
+    const lost = new Set<string>();
+    const othersByStyle = new Map<string, string>();
+    if (others && others.length > 0) {
+      const radiusPx = HEX_SIZE * pxPerMetre(view.zoom);
+      const margin = radiusPx * 1.2;
+      others.forEach((cell) => {
+        const mine = !!myId && cell.ownerId === myId;
+        if (!mine) lost.add(cell.key);
+        // Your own cells come from your runs; skip them unless they only exist online.
+        if (mine && territory.cells.has(cell.key)) return;
+        const [sx, sy] = toScreen(view, width, height, cell.x, cell.y);
+        if (sx < -margin || sx > width + margin || sy < -margin || sy > height + margin) return;
+        const style = `${cell.color}|${freshnessOpacity(cell.claimedAt, now)}`;
+        othersByStyle.set(style, (othersByStyle.get(style) ?? '') + hexAt(sx, sy, radiusPx));
+      });
+    }
+
+    const linePaths = (lines ?? [])
+      .filter((l) => l.points.length >= 2)
+      .map((l) => ({
+        ...l,
+        d: l.points
+          .map((p, i) => {
+            const [sx, sy] = toScreen(view, width, height, p.x, p.y);
+            return `${i === 0 ? 'M' : 'L'}${sx.toFixed(1)} ${sy.toFixed(1)}`;
+          })
+          .join(''),
+      }));
+
+    const dotPoints = (dots ?? []).map((d) => {
+      const [sx, sy] = toScreen(view, width, height, d.x, d.y);
+      return { ...d, sx, sy };
+    });
+
     return {
-      cells: cellPaths(territory, view, width, height, now),
+      lost,
+      othersByStyle: Array.from(othersByStyle.entries()),
+      linePaths,
+      dotPoints,
+      cells: cellPaths(territory, view, width, height, now, lost),
       routes: routesPath(territory.runs, view, width, height),
-      draft: draftRoute.map((p) => toScreen(view, width, height, (p.longitude * Math.PI / 180) * 6378137, 6378137 * Math.log(Math.tan(Math.PI / 4 + Math.max(-85.0511, Math.min(85.0511, p.latitude)) * Math.PI / 360)))).map((p) => `${p[0]},${p[1]}`).join(' '),
-      draftPoints: draftRoute.map((p) => toScreen(view, width, height, (p.longitude * Math.PI / 180) * 6378137, 6378137 * Math.log(Math.tan(Math.PI / 4 + Math.max(-85.0511, Math.min(85.0511, p.latitude)) * Math.PI / 360)))),
       grid: tileTemplate ? '' : gridPath(view, width, height, latitude),
       selected: selectedRun ? outlinePath(selectedRun.cells, view, width, height) : '',
       selectedStart:
@@ -214,7 +332,7 @@ export function TerritoryMap({
       tiles: tileTemplate ? visibleTiles(view, width, height) : [],
       bar: scaleBar(view, latitude),
     };
-  }, [territory, view, width, height, now, selectedRunId, tileTemplate, latitude, draftRoute]);
+  }, [territory, view, width, height, now, selectedRunId, tileTemplate, latitude, others, myId, lines, dots]);
 
   const zoomBy = (delta: number) => {
     if (view && width > 0) onViewChange(zoomAround(view, delta, width, height));
@@ -233,7 +351,11 @@ export function TerritoryMap({
 
   return (
     <View
-      style={[styles.frame, { height }]}
+      style={[
+        styles.frame,
+        fill ? styles.fill : { height },
+        bare && styles.bare,
+      ]}
       onLayout={onLayout}
       accessibilityLabel="Territory map"
       {...responder.panHandlers}
@@ -260,19 +382,34 @@ export function TerritoryMap({
             <Path d={layers.grid} stroke="rgba(255,255,255,0.07)" strokeWidth={1} fill="none" />
           ) : null}
 
-          {layers.cells.staleLoop ? (
+          {layers.othersByStyle.map(([style, d]) => {
+            const [color, opacity] = style.split('|');
+            return (
+              <Path
+                key={style}
+                d={d}
+                fill={color}
+                fillOpacity={Number(opacity)}
+                stroke={color}
+                strokeOpacity={0.7}
+                strokeWidth={0.8}
+              />
+            );
+          })}
+
+          {hideTerritory ? null : layers.cells.staleLoop ? (
             <Path d={layers.cells.staleLoop} fill="#94A3B8" fillOpacity={0.1} />
           ) : null}
-          {layers.cells.stalePath ? (
+          {!hideTerritory && layers.cells.stalePath ? (
             <Path d={layers.cells.stalePath} fill="#94A3B8" fillOpacity={0.22} />
           ) : null}
-          {layers.cells.fadingLoop ? (
+          {!hideTerritory && layers.cells.fadingLoop ? (
             <Path d={layers.cells.fadingLoop} fill={accent} fillOpacity={0.16} />
           ) : null}
-          {layers.cells.fadingPath ? (
+          {!hideTerritory && layers.cells.fadingPath ? (
             <Path d={layers.cells.fadingPath} fill={accent} fillOpacity={0.3} />
           ) : null}
-          {layers.cells.freshLoop ? (
+          {!hideTerritory && layers.cells.freshLoop ? (
             <Path
               d={layers.cells.freshLoop}
               fill={accent}
@@ -281,7 +418,7 @@ export function TerritoryMap({
               strokeWidth={0.7}
             />
           ) : null}
-          {layers.cells.freshPath ? (
+          {!hideTerritory && layers.cells.freshPath ? (
             <Path
               d={layers.cells.freshPath}
               fill={accent}
@@ -291,7 +428,7 @@ export function TerritoryMap({
             />
           ) : null}
 
-          {layers.routes ? (
+          {layers.routes && !hideTerritory ? (
             <Path
               d={layers.routes}
               stroke="#FFFFFF"
@@ -302,9 +439,6 @@ export function TerritoryMap({
               strokeLinecap="round"
             />
           ) : null}
-
-          {layers.draft ? <Path d={`M ${layers.draft.replace(/ /g, ' L ')}`} stroke={palette.accent} strokeWidth={4} fill="none" strokeDasharray="7 5" strokeLinecap="round" /> : null}
-          {layers.draftPoints?.map((point, index) => <Circle key={`draft-${index}`} cx={point[0]} cy={point[1]} r={5} fill={palette.accent} stroke="#FFFFFF" strokeWidth={1.5} />)}
 
           {layers.selected ? (
             <Path d={layers.selected} stroke="#FFFFFF" strokeWidth={2} fill="none" />
@@ -330,7 +464,37 @@ export function TerritoryMap({
             />
           ) : null}
 
-          {layers.here ? (
+          {layers.linePaths.map((l) => (
+            <Path
+              key={l.id}
+              d={l.d}
+              stroke={l.color}
+              strokeOpacity={l.opacity ?? 1}
+              strokeWidth={l.width ?? 4}
+              strokeDasharray={l.dash}
+              fill="none"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+            />
+          ))}
+
+          {layers.dotPoints.map((d) => (
+            <React.Fragment key={d.id}>
+              {d.halo ? (
+                <Circle cx={d.sx} cy={d.sy} r={(d.r ?? 6) * 2.6} fill={d.color} fillOpacity={0.25} />
+              ) : null}
+              <Circle
+                cx={d.sx}
+                cy={d.sy}
+                r={d.r ?? 6}
+                fill={d.color}
+                stroke={d.ring ?? '#FFFFFF'}
+                strokeWidth={2.5}
+              />
+            </React.Fragment>
+          ))}
+
+          {!hideTerritory && layers.here && !(dots && dots.length) ? (
             <>
               <Circle cx={layers.here[0]} cy={layers.here[1]} r={9} fill={accent} fillOpacity={0.25} />
               <Circle
@@ -351,19 +515,19 @@ export function TerritoryMap({
       )}
 
       {layers ? (
-        <View style={styles.scale} pointerEvents="none">
+        <View style={[styles.scale, { bottom: bottomInset }]} pointerEvents="none">
           <View style={[styles.scaleLine, { width: layers.bar.px }]} />
           <Text style={styles.scaleText}>{layers.bar.label}</Text>
         </View>
       ) : null}
 
       {tileTemplate && attribution ? (
-        <Text style={styles.attribution} pointerEvents="none">
+        <Text style={[styles.attribution, { bottom: bottomInset - 4 }]} pointerEvents="none">
           {attribution}
         </Text>
       ) : null}
 
-      <View style={styles.controls}>
+      {hideControls ? null : <View style={styles.controls}>
         <Pressable
           onPress={() => zoomBy(1)}
           style={styles.control}
@@ -396,7 +560,7 @@ export function TerritoryMap({
         >
           <Text style={styles.controlSmall}>◎</Text>
         </Pressable>
-      </View>
+      </View>}
     </View>
   );
 }
@@ -409,6 +573,8 @@ const styles = themedStyles(() => ({
     borderWidth: 1,
     borderColor: glass.edge,
   },
+  fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+  bare: { borderRadius: 0, borderWidth: 0 },
   svg: { position: 'absolute', left: 0, top: 0 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   loadingText: { color: '#858B99', fontSize: 13 },

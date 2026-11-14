@@ -468,7 +468,7 @@ export function freshnessOf(lastAt: number, now: number): Freshness {
 }
 
 /** Down-samples a path for drawing (about one point per 10 m, at most `max`). */
-function drawPath(path: XY[], latitude: number, max = 600): XY[] {
+export function drawPath(path: XY[], latitude: number, max = 600): XY[] {
   const k = scaleAt(latitude);
   const spacing = 10 / k;
   const out: XY[] = [];
@@ -766,6 +766,8 @@ export function cellPaths(
   w: number,
   h: number,
   now: number,
+  /** Cells to skip (e.g. ones another player has since taken from you). */
+  exclude?: Set<string>,
 ): CellPaths {
   const out: CellPaths = {
     freshPath: '',
@@ -781,7 +783,8 @@ export function cellPaths(
   const radiusPx = HEX_SIZE * s;
   const margin = radiusPx * 1.2;
 
-  territory.cells.forEach((cell) => {
+  territory.cells.forEach((cell, key) => {
+    if (exclude && exclude.has(key)) return;
     const [sx, sy] = toScreen(v, w, h, cell.x, cell.y);
     if (sx < -margin || sx > w + margin || sy < -margin || sy > h + margin) return;
 
@@ -863,4 +866,34 @@ export function gridPath(v: View, w: number, h: number, latitude: number): strin
   }
 
   return d;
+}
+
+/** Hexagon outline for a cell at a screen position (used for other players' cells). */
+export function hexAt(sx: number, sy: number, radiusPx: number): string {
+  return hexPath(sx, sy, radiusPx);
+}
+
+/** The q/r range covering the view, for asking a server for cells in view. */
+export function cellRangeInView(
+  v: View,
+  w: number,
+  h: number,
+): { q0: number; q1: number; r0: number; r1: number } {
+  const s = pxPerMetre(v.zoom);
+  const halfW = w / 2 / s;
+  const halfH = h / 2 / s;
+  const corners = [
+    { x: v.cx - halfW, y: v.cy - halfH },
+    { x: v.cx + halfW, y: v.cy - halfH },
+    { x: v.cx - halfW, y: v.cy + halfH },
+    { x: v.cx + halfW, y: v.cy + halfH },
+  ];
+  const qs = corners.map((c) => ((SQRT3 / 3) * c.x - c.y / 3) / HEX_SIZE);
+  const rs = corners.map((c) => ((2 / 3) * c.y) / HEX_SIZE);
+  return {
+    q0: Math.floor(Math.min(...qs)) - 1,
+    q1: Math.ceil(Math.max(...qs)) + 1,
+    r0: Math.floor(Math.min(...rs)) - 1,
+    r1: Math.ceil(Math.max(...rs)) + 1,
+  };
 }
