@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Text, View } from 'react-native';
+import { Pressable } from '../components/ui/Haptic';
 
 import { InsightRow } from '../components/home/CoachCard';
 import { FocusGate } from '../components/ui/FocusGate';

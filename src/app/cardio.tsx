@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, Platform, Pressable, ScrollView, Share, Text, View, useWindowDimensions } from 'react-native';
+import { Alert, Platform, ScrollView, Share, Text, View, useWindowDimensions } from 'react-native';
+import { Pressable } from '../components/ui/Haptic';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { FocusGate } from '../components/ui/FocusGate';
@@ -11,6 +12,7 @@ import { GlassCard, GlassButton } from '../components/ui/Glass';
 import { CardioMap } from '../components/cardio/CardioMap';
 import { Sheet } from '../components/cardio/Sheet';
 import { ClaimResult, claimRunOnline } from '../lib/online';
+import { haptic } from '../lib/haptics';
 import { palette, themedStyles } from '../constants/themes';
 import {
   beginLocationRecording, CardioSession, CardioType, elapsedSeconds, estimateCalories,
@@ -23,8 +25,6 @@ const ACTIVITIES: { type: CardioType; emoji: string; detail: string }[] = [
   { type: 'Running', emoji: '🏃', detail: 'Outdoor run' },
   { type: 'Cycling', emoji: '🚴', detail: 'Outdoor ride' },
   { type: 'Hiking', emoji: '🥾', detail: 'Trails & climbs' },
-  { type: 'Treadmill', emoji: '🏃‍♂️', detail: 'Indoor run' },
-  { type: 'Indoor cycling', emoji: '🚴‍♀️', detail: 'Stationary bike' },
 ];
 const MUTED = '#858B99';
 
@@ -182,7 +182,8 @@ function CardioScreen() {
         await saveCompletedSession(ended); await saveActiveSession(null);
         setSession(null); setClaimInfo(null); setSummary(ended); await refresh();
         // Put this run's ground on the shared map. A network problem must never lose the workout.
-        claimRunOnline(ended).then(setClaimInfo).catch(() => undefined);
+        haptic.success();
+        claimRunOnline(ended).then((r) => { if (r && r.taken > 0) haptic.success(); setClaimInfo(r); }).catch(() => undefined);
       } catch (e: any) {
         Alert.alert('Could not finish workout', e?.message || 'Please try again.');
       } finally { setBusy(false); }
@@ -282,7 +283,7 @@ function CardioScreen() {
         const active = selected === item.type;
         return <Pressable key={item.type} onPress={() => { setSelected(item.type); setSheet(null); }} style={[styles.activity, active && styles.activityActive]}><Text style={styles.activityEmoji}>{item.emoji}</Text><Text style={[styles.activityName, active && { color: palette.accent }]}>{item.type}</Text><Text style={styles.activityDetail}>{item.detail}</Text>{active ? <View style={styles.selectedMark}><Text style={{ color: '#0B0D12', fontWeight: '900' }}>✓</Text></View> : null}</Pressable>;
       })}</View>
-      <Text style={styles.permissionNote}>Outdoor activities use GPS. Allow precise location and background location when prompted. Indoor modes record time and estimated calories in this initial release.</Text>
+      <Text style={styles.permissionNote}>Outdoor activities use GPS. Allow precise location and background location when prompted.</Text>
       {history.length > 0 ? <View style={styles.historySection}><Text style={styles.sectionTitle}>Recent cardio</Text>{history.slice(0, 5).map(item => <View key={item.id} style={styles.historyItem}><View style={styles.historyRow}><View><Text style={styles.historyName}>{item.type}</Text><Text style={styles.historyDate}>{new Date(item.startedAt).toLocaleDateString()}</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={styles.historyDistance}>{formatDistance(item.distanceM)}</Text><Text style={styles.historyDate}>{item.calories} kcal · {formatDuration(elapsedSeconds(item, item.endedAt))}</Text></View></View></View>)}</View> : null}
     </>
   );
@@ -323,7 +324,7 @@ function CardioScreen() {
               <Pressable onPress={ctx.openRoutes} style={styles.routesBtn} accessibilityRole="button">
                 <Text style={styles.routesText}>⌇ Routes</Text>
               </Pressable>
-              <Pressable onPress={start} disabled={busy} style={[styles.startBtn, busy && { opacity: 0.6 }]} accessibilityRole="button">
+              <Pressable haptic="medium" onPress={start} disabled={busy} style={[styles.startBtn, busy && { opacity: 0.6 }]} accessibilityRole="button">
                 <Text style={styles.startText}>{busy ? 'Preparing GPS…' : '▶ Start'}</Text>
               </Pressable>
             </View>

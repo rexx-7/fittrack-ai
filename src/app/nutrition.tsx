@@ -9,13 +9,14 @@ import {
   Image,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   TextInput,
   View,
 } from 'react-native';
+import { haptic } from '../lib/haptics';
+import { Pressable } from '../components/ui/Haptic';
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
@@ -36,24 +37,6 @@ type Food = {
   saturatedFat: number;
   sodium: number;
   cholesterol: number;
-};
-
-type USDAFoodNutrient = {
-  nutrientId?: number;
-  nutrientName?: string;
-  unitName?: string;
-  value?: number;
-};
-
-type USDAFoodResult = {
-  fdcId: number;
-  description: string;
-  dataType?: string;
-  foodNutrients?: USDAFoodNutrient[];
-};
-
-type USDAFoodSearchResponse = {
-  foods?: USDAFoodResult[];
 };
 
 type RecipeIngredient = { food: Food; quantity: number };
@@ -281,7 +264,7 @@ const FOOD_LIBRARY: Food[] = [
     sodium: 6,
     cholesterol: 0,
   },
-  { id: 'roti', name: 'Roti / Chapati', serving: '1 medium (about 40 g)', calories: 120, protein: 3.5, carbs: 18, fats: 3.5, fiber: 2.5, sugar: 0.5, saturatedFat: 0.5, sodium: 150, cholesterol: 0 },
+  { id: 'roti-chapati', name: 'Roti / Chapati', serving: '1 medium (about 40 g)', calories: 120, protein: 3.5, carbs: 18, fats: 3.5, fiber: 2.5, sugar: 0.5, saturatedFat: 0.5, sodium: 150, cholesterol: 0 },
   { id: 'paratha-plain', name: 'Plain paratha', serving: '1 medium', calories: 220, protein: 5, carbs: 30, fats: 9, fiber: 3, sugar: 1, saturatedFat: 2, sodium: 280, cholesterol: 0 },
   { id: 'aloo-paratha', name: 'Aloo paratha', serving: '1 medium', calories: 260, protein: 6, carbs: 38, fats: 9, fiber: 4, sugar: 2, saturatedFat: 2, sodium: 350, cholesterol: 0 },
   { id: 'rice-cooked', name: 'Cooked white rice', serving: '1 cup cooked (about 158 g)', calories: 205, protein: 4.3, carbs: 44.5, fats: 0.4, fiber: 0.6, sugar: 0.1, saturatedFat: 0.1, sodium: 2, cholesterol: 0 },
@@ -290,10 +273,9 @@ const FOOD_LIBRARY: Food[] = [
   { id: 'moong-dal', name: 'Cooked moong dal', serving: '1 bowl (about 180 g)', calories: 150, protein: 10, carbs: 26, fats: 1, fiber: 7, sugar: 2, saturatedFat: 0.2, sodium: 250, cholesterol: 0 },
   { id: 'rajma', name: 'Rajma curry', serving: '1 bowl (about 180 g)', calories: 230, protein: 12, carbs: 35, fats: 5, fiber: 9, sugar: 4, saturatedFat: 1, sodium: 500, cholesterol: 0 },
   { id: 'chole', name: 'Chole / chickpea curry', serving: '1 bowl (about 180 g)', calories: 280, protein: 12, carbs: 38, fats: 9, fiber: 9, sugar: 5, saturatedFat: 1.2, sodium: 550, cholesterol: 0 },
-  { id: 'paneer', name: 'Paneer', serving: '100 g', calories: 265, protein: 18.3, carbs: 1.2, fats: 20.8, fiber: 0, sugar: 1.2, saturatedFat: 13, sodium: 18, cholesterol: 56 },
   { id: 'paneer-bhurji', name: 'Paneer bhurji', serving: '1 bowl (about 150 g)', calories: 300, protein: 18, carbs: 10, fats: 21, fiber: 2, sugar: 5, saturatedFat: 9, sodium: 500, cholesterol: 55 },
   { id: 'palak-paneer', name: 'Palak paneer', serving: '1 bowl (about 180 g)', calories: 280, protein: 13, carbs: 12, fats: 20, fiber: 4, sugar: 4, saturatedFat: 8, sodium: 550, cholesterol: 45 },
-  { id: 'curd', name: 'Plain curd / dahi', serving: '1 bowl (150 g)', calories: 92, protein: 5.3, carbs: 7, fats: 4.8, fiber: 0, sugar: 7, saturatedFat: 3, sodium: 75, cholesterol: 18 },
+  { id: 'curd-dahi', name: 'Plain curd / dahi', serving: '1 bowl (150 g)', calories: 92, protein: 5.3, carbs: 7, fats: 4.8, fiber: 0, sugar: 7, saturatedFat: 3, sodium: 75, cholesterol: 18 },
   { id: 'lassi-sweet', name: 'Sweet lassi', serving: '1 glass (250 ml)', calories: 210, protein: 7, carbs: 32, fats: 6, fiber: 0, sugar: 30, saturatedFat: 3.5, sodium: 120, cholesterol: 20 },
   { id: 'idli', name: 'Idli', serving: '2 medium idlis', calories: 120, protein: 4, carbs: 25, fats: 0.6, fiber: 2, sugar: 1, saturatedFat: 0.1, sodium: 300, cholesterol: 0 },
   { id: 'dosa-plain', name: 'Plain dosa', serving: '1 medium dosa', calories: 168, protein: 4, carbs: 28, fats: 4.5, fiber: 1.5, sugar: 1, saturatedFat: 0.8, sodium: 350, cholesterol: 0 },
@@ -391,7 +373,6 @@ const FOOD_LIBRARY: Food[] = [
   { id: 'sattu-drink', name: 'Sattu drink (unsweetened)', serving: '1 glass (250 ml)', calories: 160, protein: 8, carbs: 24, fats: 3, fiber: 6, sugar: 2, saturatedFat: 0.5, sodium: 250, cholesterol: 0 },
   { id: 'sprouts-chaat', name: 'Moong sprouts chaat', serving: '1 bowl (180 g)', calories: 130, protein: 9, carbs: 22, fats: 2, fiber: 7, sugar: 5, saturatedFat: 0.3, sodium: 350, cholesterol: 0 },
   { id: 'makhana', name: 'Roasted makhana', serving: '30 g', calories: 110, protein: 3, carbs: 20, fats: 1, fiber: 3, sugar: 1, saturatedFat: 0.2, sodium: 100, cholesterol: 0 },
-  { id: 'banana', name: 'Banana', serving: '1 medium banana', calories: 105, protein: 1.3, carbs: 27, fats: 0.4, fiber: 3.1, sugar: 14, saturatedFat: 0.1, sodium: 1, cholesterol: 0 },
   { id: 'apple', name: 'Apple with skin', serving: '1 medium apple', calories: 95, protein: 0.5, carbs: 25, fats: 0.3, fiber: 4.4, sugar: 19, saturatedFat: 0.1, sodium: 2, cholesterol: 0 },
   { id: 'mango', name: 'Mango', serving: '1 cup sliced (165 g)', calories: 99, protein: 1.4, carbs: 25, fats: 0.6, fiber: 2.6, sugar: 23, saturatedFat: 0.2, sodium: 2, cholesterol: 0 },
   { id: 'papaya', name: 'Papaya', serving: '1 cup cubes (145 g)', calories: 62, protein: 0.7, carbs: 16, fats: 0.4, fiber: 2.5, sugar: 11, saturatedFat: 0.1, sodium: 8, cholesterol: 0 },
@@ -403,6 +384,164 @@ const FOOD_LIBRARY: Food[] = [
   { id: 'milk-toned', name: 'Toned milk', serving: '1 glass (250 ml)', calories: 120, protein: 8, carbs: 12, fats: 4, fiber: 0, sugar: 12, saturatedFat: 2.5, sodium: 110, cholesterol: 15 },
   { id: 'chicken-soup', name: 'Chicken soup', serving: '1 bowl (250 ml)', calories: 120, protein: 12, carbs: 8, fats: 4, fiber: 1, sugar: 2, saturatedFat: 1, sodium: 650, cholesterol: 30 },
   { id: 'mutton-keema', name: 'Mutton keema', serving: '1 bowl (180 g)', calories: 360, protein: 25, carbs: 8, fats: 25, fiber: 1, sugar: 3, saturatedFat: 10, sodium: 650, cholesterol: 95 },
+  // More Indian foods: typical home / restaurant estimates; calories worked out from the macros. Real recipes and portions vary.
+  { id: 'pesarattu', name: 'Pesarattu (moong dosa)', serving: '2 medium (160 g)', calories: 180, protein: 10, carbs: 26, fats: 4, fiber: 6, sugar: 2, saturatedFat: 0.8, sodium: 350, cholesterol: 0 },
+  { id: 'ragi-dosa', name: 'Ragi dosa', serving: '2 medium', calories: 210, protein: 5, carbs: 34, fats: 6, fiber: 4, sugar: 1, saturatedFat: 1, sodium: 300, cholesterol: 0 },
+  { id: 'rava-dosa', name: 'Rava dosa', serving: '1 large', calories: 215, protein: 4, carbs: 34, fats: 7, fiber: 1.5, sugar: 1, saturatedFat: 1.5, sodium: 350, cholesterol: 0 },
+  { id: 'set-dosa', name: 'Set dosa', serving: '2 pieces', calories: 200, protein: 5, carbs: 36, fats: 4, fiber: 1.5, sugar: 2, saturatedFat: 0.8, sodium: 320, cholesterol: 0 },
+  { id: 'neer-dosa', name: 'Neer dosa', serving: '2 pieces', calories: 120, protein: 2, carbs: 24, fats: 2, fiber: 1, sugar: 0.5, saturatedFat: 1.2, sodium: 200, cholesterol: 0 },
+  { id: 'paniyaram', name: 'Kuzhi paniyaram', serving: '4 pieces', calories: 180, protein: 4, carbs: 28, fats: 6, fiber: 2, sugar: 1, saturatedFat: 1, sodium: 300, cholesterol: 0 },
+  { id: 'puttu', name: 'Puttu with coconut', serving: '1 cup (150 g)', calories: 205, protein: 4, carbs: 36, fats: 5, fiber: 3, sugar: 1, saturatedFat: 3.5, sodium: 120, cholesterol: 0 },
+  { id: 'idiyappam', name: 'Idiyappam (string hoppers)', serving: '3 pieces', calories: 150, protein: 3, carbs: 32, fats: 1, fiber: 1, sugar: 0.5, saturatedFat: 0.2, sodium: 100, cholesterol: 0 },
+  { id: 'pongal', name: 'Ven pongal', serving: '1 bowl (200 g)', calories: 255, protein: 7, carbs: 36, fats: 9, fiber: 3, sugar: 1, saturatedFat: 3, sodium: 450, cholesterol: 10 },
+  { id: 'bisi-bele-bath', name: 'Bisi bele bath', serving: '1 bowl (250 g)', calories: 300, protein: 9, carbs: 48, fats: 8, fiber: 6, sugar: 3, saturatedFat: 2, sodium: 600, cholesterol: 0 },
+  { id: 'tomato-rice', name: 'Tomato rice', serving: '1 bowl (200 g)', calories: 255, protein: 4, carbs: 46, fats: 6, fiber: 2, sugar: 3, saturatedFat: 1, sodium: 500, cholesterol: 0 },
+  { id: 'puliyogare', name: 'Tamarind rice (puliyogare)', serving: '1 bowl (200 g)', calories: 280, protein: 4, carbs: 48, fats: 8, fiber: 2, sugar: 3, saturatedFat: 1.2, sodium: 550, cholesterol: 0 },
+  { id: 'coconut-rice', name: 'Coconut rice', serving: '1 bowl (200 g)', calories: 280, protein: 4, carbs: 44, fats: 10, fiber: 2, sugar: 1, saturatedFat: 6, sodium: 300, cholesterol: 0 },
+  { id: 'sabudana-khichdi', name: 'Sabudana khichdi', serving: '1 plate (150 g)', calories: 285, protein: 3, carbs: 46, fats: 10, fiber: 1.5, sugar: 1, saturatedFat: 2, sodium: 300, cholesterol: 0 },
+  { id: 'sabudana-vada', name: 'Sabudana vada', serving: '2 pieces', calories: 240, protein: 3, carbs: 30, fats: 12, fiber: 1.5, sugar: 0.5, saturatedFat: 3, sodium: 300, cholesterol: 0 },
+  { id: 'thalipeeth', name: 'Thalipeeth', serving: '2 medium', calories: 255, protein: 8, carbs: 36, fats: 9, fiber: 5, sugar: 1, saturatedFat: 1.5, sodium: 400, cholesterol: 0 },
+  { id: 'akki-roti', name: 'Akki roti', serving: '1 medium', calories: 180, protein: 3, carbs: 28, fats: 6, fiber: 2, sugar: 1, saturatedFat: 1.5, sodium: 250, cholesterol: 0 },
+  { id: 'ragi-roti', name: 'Ragi roti', serving: '1 medium', calories: 145, protein: 3, carbs: 27, fats: 3, fiber: 3, sugar: 0.5, saturatedFat: 0.5, sodium: 150, cholesterol: 0 },
+  { id: 'ragi-mudde', name: 'Ragi mudde (ragi ball)', serving: '1 ball (150 g)', calories: 160, protein: 4, carbs: 34, fats: 1, fiber: 4, sugar: 0.5, saturatedFat: 0.2, sodium: 10, cholesterol: 0 },
+  { id: 'aloo-tikki', name: 'Aloo tikki', serving: '2 pieces', calories: 260, protein: 4, carbs: 34, fats: 12, fiber: 3, sugar: 1, saturatedFat: 2, sodium: 420, cholesterol: 0 },
+  { id: 'khasta-kachori', name: 'Khasta kachori', serving: '1 piece', calories: 230, protein: 4, carbs: 24, fats: 13, fiber: 2, sugar: 1, saturatedFat: 3, sodium: 250, cholesterol: 0 },
+  { id: 'bread-pakora', name: 'Bread pakora', serving: '2 pieces', calories: 280, protein: 7, carbs: 32, fats: 14, fiber: 2, sugar: 2, saturatedFat: 3, sodium: 500, cholesterol: 0 },
+  { id: 'onion-pakoda', name: 'Onion pakoda', serving: '5-6 pieces (80 g)', calories: 215, protein: 4, carbs: 20, fats: 13, fiber: 2, sugar: 3, saturatedFat: 1.5, sodium: 350, cholesterol: 0 },
+  { id: 'mirchi-bajji', name: 'Mirchi bajji', serving: '2 pieces', calories: 175, protein: 3, carbs: 18, fats: 10, fiber: 2, sugar: 2, saturatedFat: 1.2, sodium: 300, cholesterol: 0 },
+  { id: 'aloo-bonda', name: 'Aloo bonda', serving: '2 pieces', calories: 245, protein: 4, carbs: 30, fats: 12, fiber: 2, sugar: 1, saturatedFat: 2, sodium: 350, cholesterol: 0 },
+  { id: 'dahi-vada', name: 'Dahi vada', serving: '2 pieces with curd', calories: 215, protein: 8, carbs: 28, fats: 8, fiber: 2, sugar: 6, saturatedFat: 2.5, sodium: 350, cholesterol: 10 },
+  { id: 'sev-puri', name: 'Sev puri', serving: '6 pieces', calories: 270, protein: 5, carbs: 36, fats: 12, fiber: 3, sugar: 4, saturatedFat: 2, sodium: 500, cholesterol: 0 },
+  { id: 'ragda-pattice', name: 'Ragda pattice', serving: '1 plate', calories: 315, protein: 10, carbs: 46, fats: 10, fiber: 8, sugar: 4, saturatedFat: 2, sodium: 650, cholesterol: 0 },
+  { id: 'corn-chaat', name: 'Corn chaat', serving: '1 bowl', calories: 180, protein: 4, carbs: 30, fats: 5, fiber: 3, sugar: 3, saturatedFat: 1, sodium: 300, cholesterol: 0 },
+  { id: 'aloo-chaat', name: 'Aloo chaat', serving: '1 bowl (150 g)', calories: 205, protein: 3, carbs: 30, fats: 8, fiber: 3, sugar: 2, saturatedFat: 1, sodium: 450, cholesterol: 0 },
+  { id: 'murukku', name: 'Murukku', serving: '3 pieces (30 g)', calories: 145, protein: 2, carbs: 18, fats: 7, fiber: 1, sugar: 0, saturatedFat: 1.5, sodium: 250, cholesterol: 0 },
+  { id: 'mathri', name: 'Mathri', serving: '3 pieces', calories: 145, protein: 2, carbs: 16, fats: 8, fiber: 1, sugar: 0, saturatedFat: 2, sodium: 200, cholesterol: 0 },
+  { id: 'chakli', name: 'Chakli', serving: '2 pieces', calories: 145, protein: 2, carbs: 18, fats: 7, fiber: 1, sugar: 0, saturatedFat: 1.5, sodium: 240, cholesterol: 0 },
+  { id: 'namkeen-mixture', name: 'Namkeen mixture', serving: '1 handful (30 g)', calories: 160, protein: 4, carbs: 14, fats: 10, fiber: 1.5, sugar: 1, saturatedFat: 3, sodium: 300, cholesterol: 0 },
+  { id: 'khakhra', name: 'Khakhra', serving: '1 piece', calories: 65, protein: 2, carbs: 10, fats: 2, fiber: 2, sugar: 0, saturatedFat: 0.5, sodium: 120, cholesterol: 0 },
+  { id: 'bhakarwadi', name: 'Bhakarwadi', serving: '3 pieces', calories: 150, protein: 2, carbs: 18, fats: 8, fiber: 1, sugar: 4, saturatedFat: 2, sodium: 200, cholesterol: 0 },
+  { id: 'peanut-chikki', name: 'Peanut chikki', serving: '1 piece (25 g)', calories: 125, protein: 3, carbs: 15, fats: 6, fiber: 1, sugar: 10, saturatedFat: 1, sodium: 20, cholesterol: 0 },
+  { id: 'til-ladoo', name: 'Til ladoo', serving: '1 ladoo', calories: 130, protein: 3, carbs: 14, fats: 7, fiber: 1.5, sugar: 10, saturatedFat: 1.5, sodium: 10, cholesterol: 0 },
+  { id: 'boiled-corn', name: 'Boiled sweet corn', serving: '1 cup (150 g)', calories: 155, protein: 5, carbs: 29, fats: 2, fiber: 3, sugar: 5, saturatedFat: 0.3, sodium: 20, cholesterol: 0 },
+  { id: 'sweet-potato', name: 'Boiled sweet potato', serving: '100 g', calories: 85, protein: 1.6, carbs: 20, fats: 0.1, fiber: 3, sugar: 6, saturatedFat: 0, sodium: 30, cholesterol: 0 },
+  { id: 'matar-paneer', name: 'Matar paneer', serving: '1 bowl (200 g)', calories: 270, protein: 13, carbs: 14, fats: 18, fiber: 4, sugar: 5, saturatedFat: 7, sodium: 600, cholesterol: 30 },
+  { id: 'paneer-butter-masala', name: 'Paneer butter masala', serving: '1 bowl (200 g)', calories: 345, protein: 14, carbs: 14, fats: 26, fiber: 2, sugar: 7, saturatedFat: 12, sodium: 700, cholesterol: 50 },
+  { id: 'kadai-paneer', name: 'Kadai paneer', serving: '1 bowl (200 g)', calories: 300, protein: 14, carbs: 12, fats: 22, fiber: 3, sugar: 5, saturatedFat: 9, sodium: 650, cholesterol: 35 },
+  { id: 'shahi-paneer', name: 'Shahi paneer', serving: '1 bowl (200 g)', calories: 340, protein: 13, carbs: 16, fats: 25, fiber: 2, sugar: 8, saturatedFat: 11, sodium: 600, cholesterol: 45 },
+  { id: 'malai-kofta', name: 'Malai kofta', serving: '3 koftas with gravy', calories: 375, protein: 9, carbs: 26, fats: 26, fiber: 3, sugar: 7, saturatedFat: 10, sodium: 650, cholesterol: 40 },
+  { id: 'aloo-matar', name: 'Aloo matar', serving: '1 bowl (200 g)', calories: 215, protein: 6, carbs: 28, fats: 9, fiber: 6, sugar: 5, saturatedFat: 1.5, sodium: 500, cholesterol: 0 },
+  { id: 'aloo-jeera', name: 'Jeera aloo', serving: '1 bowl (150 g)', calories: 195, protein: 3, carbs: 28, fats: 8, fiber: 3, sugar: 1, saturatedFat: 1, sodium: 350, cholesterol: 0 },
+  { id: 'dum-aloo', name: 'Dum aloo', serving: '1 bowl (200 g)', calories: 265, protein: 5, carbs: 30, fats: 14, fiber: 4, sugar: 4, saturatedFat: 3, sodium: 600, cholesterol: 0 },
+  { id: 'kala-chana', name: 'Kala chana curry', serving: '1 bowl (200 g)', calories: 210, protein: 11, carbs: 28, fats: 6, fiber: 9, sugar: 3, saturatedFat: 1, sodium: 450, cholesterol: 0 },
+  { id: 'lobia-curry', name: 'Lobia curry', serving: '1 bowl (200 g)', calories: 185, protein: 9, carbs: 26, fats: 5, fiber: 7, sugar: 3, saturatedFat: 1, sodium: 420, cholesterol: 0 },
+  { id: 'masoor-dal', name: 'Masoor dal', serving: '1 bowl (180 g)', calories: 170, protein: 10, carbs: 24, fats: 4, fiber: 6, sugar: 2, saturatedFat: 1, sodium: 400, cholesterol: 0 },
+  { id: 'toor-dal', name: 'Toor / arhar dal', serving: '1 bowl (180 g)', calories: 170, protein: 9, carbs: 24, fats: 4, fiber: 6, sugar: 2, saturatedFat: 1, sodium: 400, cholesterol: 0 },
+  { id: 'chana-dal', name: 'Chana dal', serving: '1 bowl (180 g)', calories: 190, protein: 10, carbs: 26, fats: 5, fiber: 7, sugar: 2, saturatedFat: 1, sodium: 400, cholesterol: 0 },
+  { id: 'urad-dal', name: 'Urad dal', serving: '1 bowl (180 g)', calories: 175, protein: 10, carbs: 22, fats: 5, fiber: 6, sugar: 2, saturatedFat: 1, sodium: 400, cholesterol: 0 },
+  { id: 'rasam', name: 'Rasam', serving: '1 bowl (200 ml)', calories: 60, protein: 2, carbs: 8, fats: 2, fiber: 1, sugar: 2, saturatedFat: 0.3, sodium: 500, cholesterol: 0 },
+  { id: 'avial', name: 'Avial', serving: '1 bowl (150 g)', calories: 170, protein: 3, carbs: 12, fats: 12, fiber: 4, sugar: 3, saturatedFat: 9, sodium: 350, cholesterol: 0 },
+  { id: 'poriyal', name: 'Vegetable poriyal', serving: '1 bowl (100 g)', calories: 90, protein: 2, carbs: 9, fats: 5, fiber: 3, sugar: 2, saturatedFat: 3, sodium: 250, cholesterol: 0 },
+  { id: 'kootu', name: 'Vegetable kootu', serving: '1 bowl (150 g)', calories: 140, protein: 6, carbs: 16, fats: 6, fiber: 4, sugar: 2, saturatedFat: 3, sodium: 350, cholesterol: 0 },
+  { id: 'veg-biryani', name: 'Vegetable biryani', serving: '1 plate (300 g)', calories: 440, protein: 9, carbs: 70, fats: 14, fiber: 5, sugar: 4, saturatedFat: 4, sodium: 800, cholesterol: 0 },
+  { id: 'veg-korma', name: 'Vegetable korma', serving: '1 bowl (200 g)', calories: 220, protein: 6, carbs: 18, fats: 14, fiber: 4, sugar: 5, saturatedFat: 6, sodium: 550, cholesterol: 0 },
+  { id: 'sarson-saag', name: 'Sarson ka saag', serving: '1 bowl (150 g)', calories: 145, protein: 6, carbs: 10, fats: 9, fiber: 5, sugar: 2, saturatedFat: 3, sodium: 400, cholesterol: 0 },
+  { id: 'gatte-sabzi', name: 'Gatte ki sabzi', serving: '1 bowl (200 g)', calories: 265, protein: 9, carbs: 26, fats: 14, fiber: 4, sugar: 3, saturatedFat: 4, sodium: 600, cholesterol: 0 },
+  { id: 'dal-baati', name: 'Dal baati (1 baati with dal)', serving: '1 plate', calories: 500, protein: 14, carbs: 62, fats: 22, fiber: 8, sugar: 6, saturatedFat: 8, sodium: 700, cholesterol: 10 },
+  { id: 'litti-chokha', name: 'Litti chokha', serving: '2 litti with chokha', calories: 415, protein: 12, carbs: 60, fats: 14, fiber: 8, sugar: 4, saturatedFat: 3, sodium: 650, cholesterol: 0 },
+  { id: 'naan', name: 'Plain naan', serving: '1 piece (90 g)', calories: 270, protein: 8, carbs: 48, fats: 5, fiber: 2, sugar: 3, saturatedFat: 1.2, sodium: 420, cholesterol: 0 },
+  { id: 'butter-naan', name: 'Butter naan', serving: '1 piece (95 g)', calories: 315, protein: 8, carbs: 48, fats: 10, fiber: 2, sugar: 3, saturatedFat: 5, sodium: 450, cholesterol: 15 },
+  { id: 'tandoori-roti', name: 'Tandoori roti', serving: '1 piece (50 g)', calories: 120, protein: 4, carbs: 24, fats: 1, fiber: 3, sugar: 0.5, saturatedFat: 0.2, sodium: 200, cholesterol: 0 },
+  { id: 'kulcha', name: 'Plain kulcha', serving: '1 piece', calories: 260, protein: 7, carbs: 40, fats: 8, fiber: 2, sugar: 2, saturatedFat: 2, sodium: 380, cholesterol: 0 },
+  { id: 'rumali-roti', name: 'Rumali roti', serving: '1 piece', calories: 95, protein: 3, carbs: 18, fats: 1, fiber: 1, sugar: 0.5, saturatedFat: 0.2, sodium: 120, cholesterol: 0 },
+  { id: 'lachha-paratha', name: 'Lachha paratha', serving: '1 piece', calories: 255, protein: 5, carbs: 32, fats: 12, fiber: 2, sugar: 1, saturatedFat: 5, sodium: 300, cholesterol: 0 },
+  { id: 'chicken-65', name: 'Chicken 65', serving: '6 pieces (120 g)', calories: 280, protein: 20, carbs: 10, fats: 18, fiber: 1, sugar: 1, saturatedFat: 3, sodium: 700, cholesterol: 80 },
+  { id: 'chicken-korma', name: 'Chicken korma', serving: '1 bowl (200 g)', calories: 345, protein: 22, carbs: 10, fats: 24, fiber: 2, sugar: 5, saturatedFat: 9, sodium: 650, cholesterol: 85 },
+  { id: 'chicken-tikka-masala', name: 'Chicken tikka masala', serving: '1 bowl (200 g)', calories: 325, protein: 24, carbs: 12, fats: 20, fiber: 2, sugar: 6, saturatedFat: 7, sodium: 750, cholesterol: 80 },
+  { id: 'palak-chicken', name: 'Palak chicken', serving: '1 bowl (200 g)', calories: 255, protein: 24, carbs: 8, fats: 14, fiber: 3, sugar: 2, saturatedFat: 3, sodium: 600, cholesterol: 75 },
+  { id: 'chicken-sukka', name: 'Chicken sukka', serving: '1 bowl (150 g)', calories: 240, protein: 22, carbs: 6, fats: 14, fiber: 2, sugar: 1, saturatedFat: 3, sodium: 600, cholesterol: 75 },
+  { id: 'malai-tikka', name: 'Chicken malai tikka', serving: '4 pieces', calories: 240, protein: 24, carbs: 4, fats: 14, fiber: 0, sugar: 1, saturatedFat: 6, sodium: 450, cholesterol: 90 },
+  { id: 'seekh-kebab', name: 'Seekh kebab', serving: '2 pieces', calories: 250, protein: 18, carbs: 4, fats: 18, fiber: 1, sugar: 1, saturatedFat: 7, sodium: 550, cholesterol: 70 },
+  { id: 'shammi-kebab', name: 'Shammi kebab', serving: '2 pieces', calories: 195, protein: 12, carbs: 10, fats: 12, fiber: 2, sugar: 1, saturatedFat: 4, sodium: 450, cholesterol: 50 },
+  { id: 'rogan-josh', name: 'Mutton rogan josh', serving: '1 bowl (200 g)', calories: 370, protein: 26, carbs: 8, fats: 26, fiber: 2, sugar: 3, saturatedFat: 10, sodium: 700, cholesterol: 90 },
+  { id: 'keema-matar', name: 'Keema matar', serving: '1 bowl (200 g)', calories: 325, protein: 22, carbs: 10, fats: 22, fiber: 4, sugar: 3, saturatedFat: 9, sodium: 650, cholesterol: 80 },
+  { id: 'goan-fish-curry', name: 'Goan fish curry', serving: '1 bowl (200 g)', calories: 245, protein: 22, carbs: 8, fats: 14, fiber: 2, sugar: 3, saturatedFat: 6, sodium: 600, cholesterol: 60 },
+  { id: 'fish-fry', name: 'Masala fish fry', serving: '1 piece (100 g)', calories: 240, protein: 20, carbs: 8, fats: 14, fiber: 0.5, sugar: 0, saturatedFat: 3, sodium: 450, cholesterol: 60 },
+  { id: 'egg-dosa', name: 'Egg dosa', serving: '1 dosa', calories: 230, protein: 9, carbs: 28, fats: 9, fiber: 1, sugar: 1, saturatedFat: 2, sodium: 350, cholesterol: 185 },
+  { id: 'kaju-katli', name: 'Kaju katli', serving: '2 pieces (30 g)', calories: 155, protein: 3, carbs: 18, fats: 8, fiber: 0.5, sugar: 16, saturatedFat: 1.5, sodium: 10, cholesterol: 0 },
+  { id: 'soan-papdi', name: 'Soan papdi', serving: '1 piece', calories: 135, protein: 2, carbs: 18, fats: 6, fiber: 0.5, sugar: 12, saturatedFat: 3, sodium: 20, cholesterol: 0 },
+  { id: 'peda', name: 'Peda', serving: '2 pieces', calories: 165, protein: 4, carbs: 24, fats: 6, fiber: 0, sugar: 22, saturatedFat: 4, sodium: 40, cholesterol: 15 },
+  { id: 'gajar-halwa', name: 'Gajar halwa', serving: '1 small bowl (120 g)', calories: 265, protein: 5, carbs: 34, fats: 12, fiber: 2, sugar: 28, saturatedFat: 6, sodium: 90, cholesterol: 20 },
+  { id: 'suji-halwa', name: 'Suji halwa', serving: '1 small bowl (100 g)', calories: 270, protein: 3, carbs: 38, fats: 12, fiber: 1, sugar: 22, saturatedFat: 6, sodium: 40, cholesterol: 20 },
+  { id: 'moong-dal-halwa', name: 'Moong dal halwa', serving: '1 small bowl (100 g)', calories: 305, protein: 6, carbs: 34, fats: 16, fiber: 2, sugar: 20, saturatedFat: 7, sodium: 50, cholesterol: 20 },
+  { id: 'motichoor-ladoo', name: 'Motichoor ladoo', serving: '1 ladoo', calories: 185, protein: 2, carbs: 26, fats: 8, fiber: 1, sugar: 20, saturatedFat: 3, sodium: 30, cholesterol: 5 },
+  { id: 'shrikhand', name: 'Shrikhand', serving: '1 small bowl (100 g)', calories: 210, protein: 5, carbs: 30, fats: 8, fiber: 0, sugar: 26, saturatedFat: 5, sodium: 50, cholesterol: 20 },
+  { id: 'phirni', name: 'Phirni', serving: '1 small bowl (150 g)', calories: 185, protein: 5, carbs: 28, fats: 6, fiber: 0.5, sugar: 20, saturatedFat: 3, sodium: 60, cholesterol: 15 },
+  { id: 'payasam', name: 'Semiya payasam', serving: '1 small bowl (150 g)', calories: 225, protein: 4, carbs: 34, fats: 8, fiber: 0.5, sugar: 26, saturatedFat: 4, sodium: 70, cholesterol: 10 },
+  { id: 'malpua', name: 'Malpua', serving: '1 piece', calories: 215, protein: 3, carbs: 28, fats: 10, fiber: 1, sugar: 16, saturatedFat: 3, sodium: 60, cholesterol: 20 },
+  { id: 'sandesh', name: 'Sandesh', serving: '2 pieces', calories: 155, protein: 5, carbs: 20, fats: 6, fiber: 0, sugar: 18, saturatedFat: 3, sodium: 40, cholesterol: 15 },
+  { id: 'rabri', name: 'Rabri', serving: '1 small bowl (100 g)', calories: 230, protein: 6, carbs: 24, fats: 12, fiber: 0, sugar: 22, saturatedFat: 7, sodium: 80, cholesterol: 30 },
+  { id: 'kulfi', name: 'Kulfi', serving: '1 piece (80 g)', calories: 195, protein: 4, carbs: 22, fats: 10, fiber: 0, sugar: 18, saturatedFat: 6, sodium: 50, cholesterol: 20 },
+  { id: 'imarti', name: 'Imarti', serving: '1 piece', calories: 200, protein: 2, carbs: 30, fats: 8, fiber: 0.5, sugar: 24, saturatedFat: 2, sodium: 40, cholesterol: 0 },
+  { id: 'kalakand', name: 'Kalakand', serving: '1 piece (40 g)', calories: 170, protein: 5, carbs: 20, fats: 8, fiber: 0, sugar: 18, saturatedFat: 4, sodium: 40, cholesterol: 20 },
+  { id: 'modak', name: 'Modak', serving: '1 piece', calories: 150, protein: 2, carbs: 24, fats: 5, fiber: 1, sugar: 12, saturatedFat: 3, sodium: 20, cholesterol: 0 },
+  { id: 'mysore-pak', name: 'Mysore pak', serving: '1 piece (30 g)', calories: 205, protein: 2, carbs: 18, fats: 14, fiber: 0.5, sugar: 12, saturatedFat: 6, sodium: 20, cholesterol: 0 },
+  { id: 'dates', name: 'Dates (khajoor)', serving: '3 pieces (24 g)', calories: 75, protein: 0.6, carbs: 18, fats: 0.1, fiber: 1.6, sugar: 16, saturatedFat: 0, sodium: 1, cholesterol: 0 },
+  { id: 'walnuts', name: 'Walnuts (akhrot)', serving: '5 halves (15 g)', calories: 105, protein: 2.3, carbs: 2, fats: 10, fiber: 1, sugar: 0.3, saturatedFat: 1, sodium: 1, cholesterol: 0 },
+  { id: 'cashews', name: 'Cashews (kaju)', serving: '10 pieces (15 g)', calories: 90, protein: 2.7, carbs: 4.5, fats: 7, fiber: 0.5, sugar: 1, saturatedFat: 1.3, sodium: 3, cholesterol: 0 },
+  { id: 'mango-lassi', name: 'Mango lassi', serving: '1 glass (250 ml)', calories: 220, protein: 6, carbs: 40, fats: 4, fiber: 1, sugar: 36, saturatedFat: 2.5, sodium: 80, cholesterol: 12 },
+  { id: 'salted-lassi', name: 'Salted lassi', serving: '1 glass (250 ml)', calories: 100, protein: 6, carbs: 10, fats: 4, fiber: 0, sugar: 9, saturatedFat: 2.5, sodium: 380, cholesterol: 12 },
+  { id: 'jaljeera', name: 'Jaljeera', serving: '1 glass (250 ml)', calories: 35, protein: 0.5, carbs: 8, fats: 0, fiber: 0.5, sugar: 6, saturatedFat: 0, sodium: 700, cholesterol: 0 },
+  { id: 'nimbu-pani', name: 'Nimbu pani (sweet)', serving: '1 glass (250 ml)', calories: 50, protein: 0, carbs: 12, fats: 0, fiber: 0, sugar: 11, saturatedFat: 0, sodium: 200, cholesterol: 0 },
+  { id: 'thandai', name: 'Thandai', serving: '1 glass (250 ml)', calories: 225, protein: 6, carbs: 28, fats: 10, fiber: 1, sugar: 24, saturatedFat: 3, sodium: 80, cholesterol: 12 },
+  { id: 'badam-milk', name: 'Badam milk', serving: '1 glass (250 ml)', calories: 210, protein: 8, carbs: 26, fats: 8, fiber: 1, sugar: 24, saturatedFat: 3, sodium: 120, cholesterol: 15 },
+  { id: 'sugarcane-juice', name: 'Sugarcane juice', serving: '1 glass (250 ml)', calories: 180, protein: 0, carbs: 45, fats: 0, fiber: 0, sugar: 42, saturatedFat: 0, sodium: 20, cholesterol: 0 },
+  { id: 'aam-panna', name: 'Aam panna', serving: '1 glass (250 ml)', calories: 95, protein: 0, carbs: 24, fats: 0, fiber: 0, sugar: 22, saturatedFat: 0, sodium: 300, cholesterol: 0 },
+  { id: 'haldi-doodh', name: 'Haldi doodh (turmeric milk)', serving: '1 cup (200 ml)', calories: 110, protein: 6, carbs: 10, fats: 5, fiber: 0, sugar: 10, saturatedFat: 3, sodium: 90, cholesterol: 15 },
+  { id: 'masala-chai', name: 'Masala chai with sugar', serving: '1 cup (150 ml)', calories: 85, protein: 2, carbs: 12, fats: 3, fiber: 0, sugar: 11, saturatedFat: 1.8, sodium: 40, cholesterol: 8 },
+  { id: 'black-coffee', name: 'Black coffee', serving: '1 cup (200 ml)', calories: 1, protein: 0.3, carbs: 0, fats: 0, fiber: 0, sugar: 0, saturatedFat: 0, sodium: 5, cholesterol: 0 },
+  { id: 'raita', name: 'Boondi / vegetable raita', serving: '1 small bowl (100 g)', calories: 65, protein: 3, carbs: 7, fats: 3, fiber: 0.5, sugar: 5, saturatedFat: 1.8, sodium: 250, cholesterol: 8 },
+  { id: 'papad-roasted', name: 'Roasted papad', serving: '1 piece', calories: 25, protein: 2, carbs: 4, fats: 0.3, fiber: 1, sugar: 0, saturatedFat: 0, sodium: 250, cholesterol: 0 },
+  { id: 'papad-fried', name: 'Fried papad', serving: '1 piece', calories: 60, protein: 2, carbs: 4, fats: 4, fiber: 1, sugar: 0, saturatedFat: 1, sodium: 260, cholesterol: 0 },
+  { id: 'coconut-chutney', name: 'Coconut chutney', serving: '2 tbsp (30 g)', calories: 60, protein: 1, carbs: 3, fats: 5, fiber: 1.5, sugar: 1, saturatedFat: 4, sodium: 100, cholesterol: 0 },
+  { id: 'green-chutney', name: 'Green chutney (mint / coriander)', serving: '1 tbsp (15 g)', calories: 5, protein: 0.3, carbs: 1, fats: 0.1, fiber: 0.4, sugar: 0.3, saturatedFat: 0, sodium: 60, cholesterol: 0 },
+  { id: 'ghee', name: 'Ghee', serving: '1 tsp (5 g)', calories: 45, protein: 0, carbs: 0, fats: 5, fiber: 0, sugar: 0, saturatedFat: 3, sodium: 0, cholesterol: 12 },
+  { id: 'butter', name: 'Butter', serving: '1 tsp (5 g)', calories: 35, protein: 0, carbs: 0, fats: 4, fiber: 0, sugar: 0, saturatedFat: 2.5, sodium: 35, cholesterol: 10 },
+  { id: 'boiled-chana', name: 'Boiled chana (chickpeas)', serving: '1 bowl (100 g)', calories: 170, protein: 9, carbs: 27, fats: 3, fiber: 8, sugar: 5, saturatedFat: 0.5, sodium: 10, cholesterol: 0 },
+  { id: 'paneer-tikka', name: 'Paneer tikka', serving: '4 pieces (100 g)', calories: 240, protein: 14, carbs: 6, fats: 18, fiber: 1, sugar: 2, saturatedFat: 8, sodium: 450, cholesterol: 40 },
+  { id: 'soya-chaap', name: 'Soya chaap curry', serving: '1 bowl (200 g)', calories: 220, protein: 14, carbs: 14, fats: 12, fiber: 4, sugar: 3, saturatedFat: 2, sodium: 600, cholesterol: 0 },
+  { id: 'veg-sandwich', name: 'Veg sandwich (grilled)', serving: '1 sandwich', calories: 260, protein: 8, carbs: 34, fats: 10, fiber: 3, sugar: 4, saturatedFat: 3, sodium: 550, cholesterol: 10 },
+  { id: 'brown-bread', name: 'Brown bread slice', serving: '1 slice (30 g)', calories: 75, protein: 3, carbs: 13, fats: 1, fiber: 2, sugar: 2, saturatedFat: 0.2, sodium: 140, cholesterol: 0 },
+  { id: 'pomegranate', name: 'Pomegranate', serving: '1 cup (150 g)', calories: 130, protein: 2.5, carbs: 25, fats: 2, fiber: 6, sugar: 20, saturatedFat: 0.2, sodium: 5, cholesterol: 0 },
+  { id: 'guava', name: 'Guava', serving: '1 medium (100 g)', calories: 75, protein: 2.6, carbs: 14, fats: 1, fiber: 5, sugar: 9, saturatedFat: 0.3, sodium: 2, cholesterol: 0 },
+  { id: 'watermelon', name: 'Watermelon', serving: '1 bowl (150 g)', calories: 50, protein: 1, carbs: 11, fats: 0.2, fiber: 0.6, sugar: 9, saturatedFat: 0, sodium: 2, cholesterol: 0 },
+  { id: 'grapes', name: 'Grapes', serving: '1 cup (150 g)', calories: 115, protein: 1, carbs: 27, fats: 0.2, fiber: 1.4, sugar: 23, saturatedFat: 0.1, sodium: 3, cholesterol: 0 },
+  { id: 'chikoo', name: 'Chikoo (sapota)', serving: '1 medium (100 g)', calories: 90, protein: 0.4, carbs: 20, fats: 1, fiber: 5, sugar: 14, saturatedFat: 0.2, sodium: 12, cholesterol: 0 },
+  { id: 'cucumber', name: 'Cucumber', serving: '1 medium (150 g)', calories: 25, protein: 1, carbs: 5, fats: 0.2, fiber: 1, sugar: 3, saturatedFat: 0, sodium: 3, cholesterol: 0 },
+  { id: 'kachumber', name: 'Kachumber salad', serving: '1 bowl (100 g)', calories: 35, protein: 1, carbs: 7, fats: 0.2, fiber: 2, sugar: 4, saturatedFat: 0, sodium: 150, cholesterol: 0 },
+  // Chhattisgarhi foods: home-style estimates; recipes and portions vary a lot.
+  { id: 'cg-chila', name: 'Chila, rice flour crepe (Chhattisgarhi)', serving: '2 pieces', calories: 230, protein: 4, carbs: 40, fats: 6, fiber: 2, sugar: 1, saturatedFat: 1, sodium: 300, cholesterol: 0 },
+  { id: 'cg-faraa', name: 'Faraa, steamed rice dumplings (Chhattisgarhi)', serving: '4 pieces (120 g)', calories: 205, protein: 5, carbs: 40, fats: 3, fiber: 2, sugar: 1, saturatedFat: 0.5, sodium: 300, cholesterol: 0 },
+  { id: 'cg-chousela', name: 'Chousela, rice flour puri (Chhattisgarhi)', serving: '2 pieces', calories: 230, protein: 3, carbs: 32, fats: 10, fiber: 1, sugar: 0.5, saturatedFat: 2, sodium: 200, cholesterol: 0 },
+  { id: 'cg-angakar-roti', name: 'Angakar roti (Chhattisgarhi)', serving: '1 medium', calories: 140, protein: 3, carbs: 30, fats: 1, fiber: 1.5, sugar: 0, saturatedFat: 0.2, sodium: 100, cholesterol: 0 },
+  { id: 'cg-khurmi', name: 'Khurmi / Thethri (Chhattisgarhi)', serving: '2 pieces (40 g)', calories: 195, protein: 3, carbs: 26, fats: 9, fiber: 1, sugar: 10, saturatedFat: 2, sodium: 30, cholesterol: 0 },
+  { id: 'cg-dehrori', name: 'Dehrori, sweet rice and curd (Chhattisgarhi)', serving: '1 piece (50 g)', calories: 155, protein: 3, carbs: 22, fats: 6, fiber: 0.5, sugar: 12, saturatedFat: 2, sodium: 50, cholesterol: 0 },
+  { id: 'cg-bafauri', name: 'Bafauri, steamed chana dal dumplings (Chhattisgarhi)', serving: '3 pieces (100 g)', calories: 160, protein: 9, carbs: 24, fats: 3, fiber: 5, sugar: 1, saturatedFat: 0.5, sodium: 350, cholesterol: 0 },
+  { id: 'cg-bara', name: 'Bara, urad dal fritters (Chhattisgarhi)', serving: '3 pieces', calories: 210, protein: 8, carbs: 18, fats: 12, fiber: 3, sugar: 0.5, saturatedFat: 2, sodium: 350, cholesterol: 0 },
+  { id: 'cg-muthia', name: 'Muthia, steamed dumplings (Chhattisgarhi)', serving: '3 pieces', calories: 145, protein: 5, carbs: 22, fats: 4, fiber: 3, sugar: 1, saturatedFat: 0.8, sodium: 350, cholesterol: 0 },
+  { id: 'cg-aamat', name: 'Aamat, mixed vegetable curry (Chhattisgarhi)', serving: '1 bowl (200 g)', calories: 145, protein: 4, carbs: 16, fats: 7, fiber: 5, sugar: 4, saturatedFat: 1.5, sodium: 450, cholesterol: 0 },
+  { id: 'cg-bore-baasi', name: 'Bore baasi, soaked rice (Chhattisgarhi)', serving: '1 bowl (250 g)', calories: 160, protein: 3, carbs: 36, fats: 0.5, fiber: 1, sugar: 0.5, saturatedFat: 0.1, sodium: 250, cholesterol: 0 },
+  { id: 'cg-lal-bhaji', name: 'Lal bhaji, red amaranth greens (Chhattisgarhi)', serving: '1 bowl (150 g)', calories: 85, protein: 3, carbs: 7, fats: 5, fiber: 3, sugar: 1, saturatedFat: 1, sodium: 300, cholesterol: 0 },
+  { id: 'cg-chench-bhaji', name: 'Chench bhaji, leafy greens sabzi (Chhattisgarhi)', serving: '1 bowl (150 g)', calories: 80, protein: 3, carbs: 6, fats: 5, fiber: 3, sugar: 1, saturatedFat: 1, sodium: 300, cholesterol: 0 },
+  { id: 'cg-kohda-sabzi', name: 'Kohda (pumpkin) sabzi (Chhattisgarhi)', serving: '1 bowl (150 g)', calories: 100, protein: 2, carbs: 12, fats: 5, fiber: 2, sugar: 6, saturatedFat: 1, sodium: 300, cholesterol: 0 },
+  { id: 'cg-karil', name: 'Karil, bamboo shoot curry (Chhattisgarhi)', serving: '1 bowl (150 g)', calories: 90, protein: 3, carbs: 6, fats: 6, fiber: 3, sugar: 1, saturatedFat: 1, sodium: 350, cholesterol: 0 },
+  { id: 'cg-dubki-kadhi', name: 'Dubki kadhi (Chhattisgarhi)', serving: '1 bowl (200 g)', calories: 200, protein: 9, carbs: 18, fats: 10, fiber: 3, sugar: 3, saturatedFat: 3, sodium: 600, cholesterol: 5 },
+  { id: 'cg-kadhi-bori', name: 'Kadhi bori (Chhattisgarhi)', serving: '1 bowl (200 g)', calories: 195, protein: 8, carbs: 20, fats: 9, fiber: 3, sugar: 3, saturatedFat: 2.5, sodium: 580, cholesterol: 5 },
+  { id: 'cg-pidiya', name: 'Pidiya, sweet steamed rice dumplings (Chhattisgarhi)', serving: '3 pieces', calories: 170, protein: 3, carbs: 30, fats: 4, fiber: 1, sugar: 10, saturatedFat: 1, sodium: 30, cholesterol: 0 },
+  { id: 'cg-gulgula', name: 'Gulgula, sweet fritters (Chhattisgarhi)', serving: '3 pieces', calories: 220, protein: 3, carbs: 30, fats: 10, fiber: 1, sugar: 14, saturatedFat: 1.5, sodium: 60, cholesterol: 0 },
+  { id: 'cg-chana-gur', name: 'Roasted chana with gur (Chhattisgarhi)', serving: '1 handful (30 g)', calories: 110, protein: 5, carbs: 18, fats: 2, fiber: 3, sugar: 8, saturatedFat: 0.3, sodium: 10, cholesterol: 0 },
+  { id: 'cg-kutki-khichdi', name: 'Kodo-kutki millet khichdi (Chhattisgarhi)', serving: '1 bowl (250 g)', calories: 215, protein: 6, carbs: 36, fats: 5, fiber: 4, sugar: 2, saturatedFat: 1, sodium: 450, cholesterol: 0 },
+  { id: 'cg-thali', name: 'Rice, dal and bhaji plate (Chhattisgarhi)', serving: '1 plate (400 g)', calories: 505, protein: 14, carbs: 85, fats: 12, fiber: 10, sugar: 5, saturatedFat: 3, sodium: 900, cholesterol: 0 },
 ];
 
 const MEALS: Meal[] = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
@@ -437,9 +576,6 @@ function NutritionScreen() {
 
   const [search, setSearch] = useState('');
   const [quantity, setQuantity] = useState('1');
-  const [usdaFoods, setUsdaFoods] = useState<Food[]>([]);
-  const [usdaLoading, setUsdaLoading] = useState(false);
-  const [usdaError, setUsdaError] = useState('');
 
   const [showCustom, setShowCustom] = useState(false);
   const [customName, setCustomName] = useState('');
@@ -956,95 +1092,8 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
 
     return FOOD_LIBRARY.filter((food) =>
       food.name.toLowerCase().includes(term),
-    ).slice(0, 8);
+    ).slice(0, 20);
   }, [search]);
-
-  async function searchUSDAFoods() {
-    const term = search.trim();
-    const apiKey = process.env.EXPO_PUBLIC_USDA_API_KEY;
-
-    if (!term) {
-      setUsdaError('Enter a food name first, such as banana or chicken.');
-      setUsdaFoods([]);
-      return;
-    }
-
-    if (!apiKey) {
-      setUsdaError(
-        'USDA API key not found. Check that EXPO_PUBLIC_USDA_API_KEY is set in your project .env file, then restart Expo.',
-      );
-      setUsdaFoods([]);
-      return;
-    }
-
-    setUsdaLoading(true);
-    setUsdaError('');
-    setUsdaFoods([]);
-
-    try {
-      const url =
-        `https://api.nal.usda.gov/fdc/v1/foods/search?api_key=${encodeURIComponent(apiKey)}` +
-        `&query=${encodeURIComponent(term)}&pageSize=10&dataType=Foundation,SR%20Legacy`;
-      const response = await fetch(url);
-
-      if (!response.ok) {
-        if (response.status === 403 || response.status === 401) {
-          throw new Error('USDA rejected the API key. Check your key in the .env file.');
-        }
-        if (response.status === 429) {
-          throw new Error('USDA request limit reached. Please wait a little and try again.');
-        }
-        throw new Error(`USDA search failed (HTTP ${response.status}). Please try again.`);
-      }
-
-      const data = (await response.json()) as USDAFoodSearchResponse;
-      const mappedFoods: Food[] = (data.foods ?? []).map((item) => {
-        const nutrients = item.foodNutrients ?? [];
-        const findNutrient = (ids: number[], names: string[] = []) => {
-          const match = nutrients.find((nutrient) =>
-            (nutrient.nutrientId != null && ids.includes(nutrient.nutrientId)) ||
-            (nutrient.nutrientName != null && names.some((name) =>
-              nutrient.nutrientName!.toLowerCase().includes(name.toLowerCase()),
-            )),
-          );
-          return typeof match?.value === 'number' && Number.isFinite(match.value)
-            ? match.value
-            : 0;
-        };
-
-        const description = item.description?.trim() || 'USDA food';
-        return {
-          id: `usda-${item.fdcId}`,
-          name: description,
-          serving: '100 g (USDA estimate)',
-          calories: findNutrient([1008], ['energy']),
-          protein: findNutrient([1003], ['protein']),
-          carbs: findNutrient([1005], ['carbohydrate, by difference']),
-          fats: findNutrient([1004], ['total lipid (fat)']),
-          fiber: findNutrient([1079], ['fiber, total dietary']),
-          sugar: findNutrient([2000, 1063], ['sugars, total']),
-          saturatedFat: findNutrient([1258], ['fatty acids, total saturated']),
-          sodium: findNutrient([1093], ['sodium']),
-          cholesterol: findNutrient([1253], ['cholesterol']),
-        };
-      });
-
-      if (mappedFoods.length === 0) {
-        setUsdaError('No USDA results found. Try a simpler food name, such as rice, egg, or banana.');
-      } else {
-        setUsdaFoods(mappedFoods);
-      }
-    } catch (error) {
-      console.error('USDA food search failed:', error);
-      setUsdaError(
-        error instanceof Error
-          ? error.message
-          : 'Could not connect to USDA. Check your internet connection and try again.',
-      );
-    } finally {
-      setUsdaLoading(false);
-    }
-  }
 
   function addFood() {
     if (!selectedFood) {
@@ -1070,6 +1119,7 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
       quantity: amount,
     };
 
+    haptic.success();
     setEntries((previous) => [entry, ...previous]);
 
     setSearch('');
@@ -1381,61 +1431,17 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
             onChangeText={(value) => {
               setSearch(value);
               setSelectedFood(null);
-              setUsdaError('');
-              setUsdaFoods([]);
             }}
             placeholder="Search roti, dal, paneer, chicken, eggs..."
             placeholderTextColor="#777D8B"
             style={styles.input}
             autoCapitalize="none"
-            onSubmitEditing={() => void searchUSDAFoods()}
-            returnKeyType="search"
           />
 
-          <Pressable
-            style={[styles.primaryButton, usdaLoading && styles.loadingButton]}
-            onPress={() => void searchUSDAFoods()}
-            disabled={usdaLoading}
-          >
-            <Text style={styles.primaryButtonText}>
-              {usdaLoading ? 'Searching USDA…' : 'Search USDA for more foods'}
-            </Text>
-          </Pressable>
-
-          {usdaError ? <Text style={styles.errorText}>{usdaError}</Text> : null}
-
-          {usdaFoods.length > 0 && (
-            <View style={styles.usdaResultsBox}>
-              <Text style={styles.usdaResultsHeading}>USDA results · values per 100 g</Text>
-              {usdaFoods.map((food) => (
-                <Pressable
-                  key={food.id}
-                  style={[
-                    styles.foodOption,
-                    selectedFood?.id === food.id && styles.selectedFoodOption,
-                  ]}
-                  onPress={() => {
-                    setSelectedFood(food);
-                    setSearch(food.name);
-                  }}
-                >
-                  <View style={styles.foodOptionText}>
-                    <Text style={styles.foodName}>{food.name}</Text>
-                    <Text style={styles.foodServing}>{food.serving}</Text>
-                  </View>
-                  <Text style={styles.foodCalories}>{Math.round(food.calories)} kcal</Text>
-                </Pressable>
-              ))}
-              <Text style={styles.description}>
-                USDA nutrient values vary by food. A missing nutrient is shown as 0 in this version, so verify labels when precision matters.
-              </Text>
-            </View>
-          )}
-
           <Text style={styles.fieldLabel}>Indian & quick foods · approximate serving values</Text>
-          {filteredFoods.map((food) => (
+          {filteredFoods.map((food, foodIndex) => (
             <Pressable
-              key={food.id}
+              key={`${food.id}-${foodIndex}`}
               style={[
                 styles.foodOption,
                 selectedFood?.id === food.id && styles.selectedFoodOption,

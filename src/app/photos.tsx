@@ -3,7 +3,8 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
-import { ActivityIndicator, Image, Pressable, Text, View } from 'react-native';
+import { ActivityIndicator, Image, Text, View } from 'react-native';
+import { Pressable } from '../components/ui/Haptic';
 
 import { FocusGate } from '../components/ui/FocusGate';
 import {

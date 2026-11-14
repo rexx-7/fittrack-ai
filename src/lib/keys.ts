@@ -23,6 +23,8 @@ export const KEYS = {
   workoutClock: '@fittrack_ai_workout_clock_v1',
   photosIndex: '@fittrack_ai_photos_index_v1',
   customRoutes: '@fittrack_ai_custom_routes_v1',
+  hapticsEnabled: '@fittrack_ai_haptics_enabled_v1',
+  appIconFollowsTheme: '@fittrack_ai_app_icon_follows_theme_v1',
   player: '@fittrack_ai_player_v1',
 } as const;
 

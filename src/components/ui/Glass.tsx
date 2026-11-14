@@ -6,7 +6,6 @@ import {
   Animated,
   Easing,
   Platform,
-  Pressable,
   StyleProp,
   StyleSheet,
   Text,
@@ -15,6 +14,7 @@ import {
   View,
   ViewStyle,
 } from 'react-native';
+import { Pressable } from './Haptic';
 import Svg, { Circle, Defs, RadialGradient, Stop } from 'react-native-svg';
 
 import { glassMaterial as M } from '../../constants/glassTheme';

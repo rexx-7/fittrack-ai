@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react';
-import { Alert, Modal, Pressable, ScrollView, Share, Text, View } from 'react-native';
+import { Alert, Modal, ScrollView, Share, Text, View } from 'react-native';
+import { Pressable } from '../ui/Haptic';
 import * as Sharing from 'expo-sharing';
 import ViewShot from 'react-native-view-shot';
 

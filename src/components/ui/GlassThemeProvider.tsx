@@ -20,6 +20,7 @@ import {
   getTheme,
   isThemeId,
 } from '../../constants/themes';
+import { scheduleAppIcon } from '../../lib/appIcon';
 
 type GlassThemeContextValue = {
   themeId: ThemeId;
@@ -112,6 +113,11 @@ export function GlassThemeProvider({ children }: { children: React.ReactNode }) 
       console.warn('Could not save theme:', error);
     });
   }, []);
+
+  // Keep the home-screen icon in step with the theme (held back briefly).
+  useEffect(() => {
+    if (ready) scheduleAppIcon(themeId);
+  }, [ready, themeId]);
 
   const value = useMemo(
     () => ({ themeId, theme: getTheme(themeId), setThemeId }),

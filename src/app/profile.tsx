@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -10,9 +10,12 @@ import {
   Switch,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { hapticsEnabled, setHapticsEnabled } from '../lib/haptics';
+import { appIconFollowsTheme, appIconSupported, setAppIconFollowsTheme } from '../lib/appIcon';
+import { useGlassTheme } from '../components/ui/GlassThemeProvider';
+import { TouchableOpacity } from '../components/ui/Haptic';
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
@@ -72,6 +75,13 @@ function showMessage(title: string, message: string) {
 function ProfileScreen() {
   const router = useRouter();
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
+  const [hapticsOn, setHapticsOn] = useState(hapticsEnabled());
+  const [iconOn, setIconOn] = useState(true);
+  const { themeId: currentThemeId } = useGlassTheme();
+  const iconSupported = appIconSupported();
+  useEffect(() => {
+    void appIconFollowsTheme().then(setIconOn);
+  }, []);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [calcNote, setCalcNote] = useState('');
@@ -645,6 +655,46 @@ function ProfileScreen() {
         This setting saves your preference; actual notifications are not
         scheduled yet.
       </Text>
+
+      <View style={styles.preferenceCard}>
+        <View style={styles.preferenceTextContainer}>
+          <Text style={styles.preferenceTitle}>Haptics</Text>
+          <Text style={styles.preferenceDescription}>
+            Small vibrations when you tap buttons and finish things.
+          </Text>
+        </View>
+
+        <Switch
+          value={hapticsOn}
+          onValueChange={(value) => {
+            setHapticsOn(value);
+            void setHapticsEnabled(value);
+          }}
+          trackColor={{ false: 'rgba(255,255,255,0.16)', true: palette.alpha(0.55) }}
+          thumbColor={hapticsOn ? palette.accent : '#C7CBD4'}
+        />
+      </View>
+
+      {iconSupported ? (
+        <View style={styles.preferenceCard}>
+          <View style={styles.preferenceTextContainer}>
+            <Text style={styles.preferenceTitle}>App icon follows theme</Text>
+            <Text style={styles.preferenceDescription}>
+              Changes the home-screen icon to match your theme. iPhone shows a short message each time.
+            </Text>
+          </View>
+
+          <Switch
+            value={iconOn}
+            onValueChange={(value) => {
+              setIconOn(value);
+              void setAppIconFollowsTheme(value, currentThemeId);
+            }}
+            trackColor={{ false: 'rgba(255,255,255,0.16)', true: palette.alpha(0.55) }}
+            thumbColor={iconOn ? palette.accent : '#C7CBD4'}
+          />
+        </View>
+      ) : null}
 
       {/* Save */}
       <TouchableOpacity

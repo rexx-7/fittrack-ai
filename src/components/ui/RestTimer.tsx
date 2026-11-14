@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Platform, Pressable, Text, Vibration, View } from 'react-native';
+import { Platform, Text, Vibration, View } from 'react-native';
+import { haptic } from '../../lib/haptics';
+import { Pressable } from './Haptic';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { glass } from '../../constants/glassTheme';
@@ -46,6 +48,7 @@ export function RestTimer({ endsAt, totalSec, onAdjust, onDismiss }: Props) {
     if (buzzedFor.current !== endsAt) {
       buzzedFor.current = endsAt;
       try {
+        haptic.success();
         Vibration.vibrate(Platform.OS === 'android' ? [0, 250, 120, 250] : 400);
       } catch {
         // Vibration isn't available everywhere (e.g. some browsers).

@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { LayoutChangeEvent, Pressable, Text, TextInput, View } from 'react-native';
+import { LayoutChangeEvent, Text, TextInput, View } from 'react-native';
+import { Pressable } from '../ui/Haptic';
 
 import { glass } from '../../constants/glassTheme';
 import { palette, themedStyles } from '../../constants/themes';
 import { useMyLocation } from '../../hooks/use-my-location';
+import { haptic } from '../../lib/haptics';
 import { KEYS } from '../../lib/keys';
 import { CAN_SNAP, MAP_ATTRIBUTION, MAP_TILE_URL } from '../../lib/mapConfig';
 import {
@@ -74,7 +76,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
   const [now, setNow] = useState(() => Date.now());
   const [routes, setRoutes] = useState<ReturnType<typeof normalizeRoutes>>([]);
 
-  const [mode, setMode] = useState<'solo' | 'everyone'>('solo');
+  const [mode, setMode] = useState<'solo' | 'everyone'>(ONLINE_CONFIGURED ? 'everyone' : 'solo');
   const [player, setPlayer] = useState<Player | null>(null);
   const [others, setOthers] = useState<OnlineCell[]>([]);
   const [pollTick, setPollTick] = useState(0);
@@ -117,7 +119,11 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
   }, [reload, sessionId]);
 
   useEffect(() => {
-    void getPlayer().then(setPlayer);
+    void getPlayer().then((p) => {
+      setPlayer(p);
+      // Everyone is the default view, so ask a new player to join once.
+      if (!p && ONLINE_CONFIGURED) setSheet('join');
+    });
     void loadRoutes().then(setSaved);
   }, []);
 
@@ -250,6 +256,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
   };
 
   const addPoint = async (pt: LatLng) => {
+    haptic.light();
     const list = waypointsRef.current;
     const prev = list[list.length - 1];
     const index = list.length;

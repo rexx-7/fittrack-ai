@@ -4,10 +4,10 @@ import {
   Image,
   LayoutChangeEvent,
   PanResponder,
-  Pressable,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from './Haptic';
 import Svg, { Circle, Path } from 'react-native-svg';
 
 import { glass } from '../../constants/glassTheme';

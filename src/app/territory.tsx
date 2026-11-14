@@ -1,6 +1,7 @@
 import { useFocusEffect, useRouter } from 'expo-router';
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from '../components/ui/Haptic';
 
 import { FocusGate } from '../components/ui/FocusGate';
 import { TerritoryMap } from '../components/ui/TerritoryMap';

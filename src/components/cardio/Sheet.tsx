@@ -1,5 +1,6 @@
 import React from 'react';
-import { Pressable, ScrollView, Text, View } from 'react-native';
+import { ScrollView, Text, View } from 'react-native';
+import { Pressable } from '../ui/Haptic';
 
 import { GlassCard } from '../ui/Glass';
 import { themedStyles } from '../../constants/themes';

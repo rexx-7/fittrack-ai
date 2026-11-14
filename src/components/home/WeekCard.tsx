@@ -1,6 +1,7 @@
 import { useRouter } from 'expo-router';
 import React from 'react';
-import { Pressable, Text, View } from 'react-native';
+import { Text, View } from 'react-native';
+import { Pressable } from '../ui/Haptic';
 
 import { glass } from '../../constants/glassTheme';
 import { palette, themedStyles } from '../../constants/themes';

@@ -12,15 +12,16 @@ import {
   StyleSheet,
   Text,
   TextInput,
-  TouchableOpacity,
   View,
 } from 'react-native';
+import { TouchableOpacity } from '../components/ui/Haptic';
 import Svg, { Circle, Ellipse, Path } from 'react-native-svg';
 import exerciseCatalogue from '../data/exerciseCatalogue.json';
 import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
 import { RestTimer } from '../components/ui/RestTimer';
+import { haptic } from '../lib/haptics';
 import { WorkoutShareData, WorkoutShareModal } from '../components/workout/WorkoutShareModal';
 import { evaluateAchievements, newlyEarned } from '../lib/achievements';
 import { emptyData } from '../lib/data';
@@ -880,6 +881,16 @@ function WorkoutScreen() {
     );
   }
 
+  // Takes off the last set. An exercise always keeps at least one set.
+  function removeSet(exerciseId: string) {
+    updateCurrentSession((current) =>
+      current.map((exercise) => {
+        if (exercise.id !== exerciseId || exercise.sets.length <= 1) return exercise;
+        return { ...exercise, sets: exercise.sets.slice(0, -1) };
+      })
+    );
+  }
+
   function removeExercise(exerciseId: string) {
     updateCurrentSession((current) =>
       current.filter((exercise) => exercise.id !== exerciseId)
@@ -992,6 +1003,7 @@ function WorkoutScreen() {
         .slice(0, 5)
         .map(({ name, detail }) => ({ name, detail }));
 
+      haptic.success();
       setAfterShare(() => resetForNextSession);
       setShareData({
         day: selectedDay,
@@ -1379,6 +1391,7 @@ function WorkoutScreen() {
                 accessibilityLabel={`Set ${setIndex + 1} repetitions`}
               />
               <TouchableOpacity
+                haptic={set.completed ? 'light' : 'medium'}
                 onPress={() => toggleSet(exercise.id, setIndex)}
                 style={[
                   styles.checkButton,
@@ -1406,12 +1419,23 @@ function WorkoutScreen() {
             <Text style={styles.plateText}>🏋️ {plateLine(exercise)}</Text>
           ) : null}
 
-          <TouchableOpacity
-            style={styles.addSetButton}
-            onPress={() => addSet(exercise.id)}
-          >
-            <Text style={styles.addSetText}>+ Add Set</Text>
-          </TouchableOpacity>
+          <View style={styles.setActions}>
+            <TouchableOpacity
+              style={styles.addSetButton}
+              onPress={() => addSet(exercise.id)}
+            >
+              <Text style={styles.addSetText}>+ Add Set</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.addSetButton, exercise.sets.length <= 1 && { opacity: 0.35 }]}
+              disabled={exercise.sets.length <= 1}
+              onPress={() => removeSet(exercise.id)}
+              accessibilityRole="button"
+              accessibilityLabel={`Remove last set of ${exercise.name}`}
+            >
+              <Text style={[styles.addSetText, { color: '#F87171' }]}>− Remove Set</Text>
+            </TouchableOpacity>
+          </View>
         </View>
       ))}
 
@@ -1968,6 +1992,11 @@ const styles = themedStyles(() => ({
   },
   checkTextCompleted: {
     color: '#10130B',
+  },
+  setActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 18,
   },
   addSetButton: {
     alignSelf: 'flex-start',

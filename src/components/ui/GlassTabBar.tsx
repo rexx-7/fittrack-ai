@@ -18,6 +18,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 
 import { withAlpha } from '../../constants/themes';
+import { haptic } from '../../lib/haptics';
 import { GlassBar, GlassLayers } from './Glass';
 import { useGlassTheme } from './GlassThemeProvider';
 
@@ -286,7 +287,10 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
       canPreventDefault: true,
     });
 
-    if (!event.defaultPrevented) nav.navigate(route.name, route.params);
+    if (!event.defaultPrevented) {
+      haptic.selection();
+      nav.navigate(route.name, route.params);
+    }
   };
 
   const follow = (pageX: number) => {

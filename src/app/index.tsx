@@ -3,12 +3,12 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useCallback, useState } from 'react';
 import {
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import { Pressable } from '../components/ui/Haptic';
 
 import { CoachCard } from '../components/home/CoachCard';
 import { DailyStackCard } from '../components/home/DailyStackCard';
