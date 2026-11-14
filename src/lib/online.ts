@@ -1,4 +1,5 @@
 import { KEYS } from './keys';
+import { LOCAL_CONFIG } from './localConfig';
 import { readJSON, writeJSON } from './storage';
 import { CellInfo, buildTerritory, cellCenter, cellKey } from './territory';
 
@@ -12,8 +13,8 @@ import { CellInfo, buildTerritory, cellCenter, cellKey } from './territory';
  * and run supabase/territory.sql once in the Supabase SQL editor.
  * Without these the Cardio map still works, in solo mode.
  */
-const URL_BASE = (process.env.EXPO_PUBLIC_SUPABASE_URL || '').replace(/\/$/, '');
-const ANON = process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || '';
+const URL_BASE = (process.env.EXPO_PUBLIC_SUPABASE_URL || LOCAL_CONFIG.supabaseUrl).trim().replace(/\/$/, '');
+const ANON = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || LOCAL_CONFIG.supabaseAnonKey).trim();
 
 export const ONLINE_CONFIGURED = URL_BASE.length > 0 && ANON.length > 0;
 

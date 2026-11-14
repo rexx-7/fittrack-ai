@@ -129,6 +129,8 @@ export function TerritoryMap({
 }: Props) {
   const [width, setWidth] = useState(0);
   const [measuredH, setMeasuredH] = useState(0);
+  const [tileErrors, setTileErrors] = useState(0);
+  const [tileOk, setTileOk] = useState(0);
   const height = fill ? measuredH : fixedHeight;
   const tapRef = useRef(onTap);
   tapRef.current = onTap;
@@ -365,6 +367,8 @@ export function TerritoryMap({
             <Image
               key={`${t.z}/${t.x}/${t.y}`}
               source={{ uri: tileUrl(tileTemplate ?? '', t) }}
+              onError={() => setTileErrors((n) => n + 1)}
+              onLoad={() => setTileOk((n) => n + 1)}
               style={{
                 position: 'absolute',
                 left: t.left,
@@ -521,6 +525,16 @@ export function TerritoryMap({
         </View>
       ) : null}
 
+      {fill && (!tileTemplate || (tileErrors >= 3 && tileOk === 0)) ? (
+        <View style={styles.mapHint} pointerEvents="none">
+          <Text style={styles.mapHintText}>
+            {!tileTemplate
+              ? 'Map key missing in this build. Add it in src/lib/localConfig.ts and rebuild.'
+              : 'Map pictures could not load. Check the Mapbox token and your connection.'}
+          </Text>
+        </View>
+      ) : null}
+
       {tileTemplate && attribution ? (
         <Text style={[styles.attribution, { bottom: bottomInset - 4 }]} pointerEvents="none">
           {attribution}
@@ -574,6 +588,8 @@ const styles = themedStyles(() => ({
     borderColor: glass.edge,
   },
   fill: { position: 'absolute', left: 0, right: 0, top: 0, bottom: 0 },
+  mapHint: { position: 'absolute', left: 14, right: 80, top: 120, padding: 10, borderRadius: 14, backgroundColor: 'rgba(10,12,18,0.88)', borderWidth: 1, borderColor: 'rgba(251,191,36,0.5)' },
+  mapHintText: { color: '#FBBF24', fontSize: 12, fontWeight: '700' },
   bare: { borderRadius: 0, borderWidth: 0 },
   svg: { position: 'absolute', left: 0, top: 0 },
   loading: { flex: 1, alignItems: 'center', justifyContent: 'center' },

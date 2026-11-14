@@ -7,7 +7,9 @@
  * With neither set the map still works: it draws a plain grid with your
  * territory on it, just without streets.
  */
-const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN || '';
+import { LOCAL_CONFIG } from './localConfig';
+
+const MAPBOX_TOKEN = process.env.EXPO_PUBLIC_MAPBOX_TOKEN || LOCAL_CONFIG.mapboxToken;
 const CUSTOM_TILES = process.env.EXPO_PUBLIC_MAP_TILE_URL || '';
 const MAPBOX_STYLE = process.env.EXPO_PUBLIC_MAPBOX_STYLE || 'mapbox/dark-v11';
 

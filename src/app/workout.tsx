@@ -143,15 +143,17 @@ function ExerciseDemoVideo({ source, label }: { source: string; label: string })
     instance.loop = true;
   });
 
-  // Start playback after the player has been created, and stop it when this
-  // card unmounts so off-screen exercise cards do not keep playing forever.
+  // Start playback once the player exists. expo-video releases the player by
+  // itself when this card unmounts (for example when you switch day), and
+  // touching a released player crashes the app, so there is no cleanup call.
   useEffect(() => {
-    player.muted = true;
-    player.loop = true;
-    player.play();
-    return () => {
-      player.pause();
-    };
+    try {
+      player.muted = true;
+      player.loop = true;
+      player.play();
+    } catch {
+      // The player can already be gone if the card closed very quickly.
+    }
   }, [player, source]);
 
   return (
