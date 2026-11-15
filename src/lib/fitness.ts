@@ -19,7 +19,17 @@ const EPS = 1e-9;
 /*  Types                                                                     */
 /* -------------------------------------------------------------------------- */
 
-export type SetLog = { weight: number; reps: number; completed: boolean };
+/** A warm-up set is logged but never counts towards volume, records or 1RM. */
+export type SetKind = 'warmup' | 'drop';
+
+export type SetLog = {
+  weight: number;
+  reps: number;
+  completed: boolean;
+  kind?: SetKind;
+  /** Always stored as RPE (1-10). RIR is 10 minus this. */
+  effort?: number;
+};
 
 export type ExerciseLog = {
   name: string;
@@ -134,10 +144,13 @@ export function normalizeHistory(raw: unknown): Workout[] {
       rawSets.forEach((s) => {
         if (!s || typeof s !== 'object') return;
         const set = s as Record<string, unknown>;
+        const effort = num(set.effort);
         sets.push({
           weight: Math.max(0, num(set.weight)),
           reps: Math.max(0, num(set.reps)),
           completed: set.completed === true,
+          ...(set.kind === 'warmup' || set.kind === 'drop' ? { kind: set.kind } : {}),
+          ...(effort > 0 ? { effort } : {}),
         });
       });
 
@@ -172,7 +185,7 @@ export function normalizeHistory(raw: unknown): Workout[] {
         totalSets += 1;
         if (s.completed && s.reps > 0) {
           completedSets += 1;
-          totalVolume += s.weight * s.reps;
+          if (s.kind !== 'warmup') totalVolume += s.weight * s.reps;
         }
       });
     });
@@ -199,7 +212,8 @@ export function normalizeHistory(raw: unknown): Workout[] {
 
 /** The sets that count: ticked and with at least one rep. */
 export function doneSets(exercise: ExerciseLog): SetLog[] {
-  return exercise.sets.filter((s) => s.completed && s.reps > 0);
+  // Warm-up sets are real work, but they are not "working sets".
+  return exercise.sets.filter((s) => s.completed && s.reps > 0 && s.kind !== 'warmup');
 }
 
 /** A workout counts as "trained" when at least one set was done. */

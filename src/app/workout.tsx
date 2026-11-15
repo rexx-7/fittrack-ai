@@ -22,6 +22,13 @@ import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
 import { RestTimer } from '../components/ui/RestTimer';
 import { haptic } from '../lib/haptics';
+import { allowSleep, keepAwake } from '../lib/awake';
+import { StarterPlan } from '../lib/starterPlans';
+import { ROUTES } from '../lib/nav';
+import { confirmAction } from '../lib/dialogs';
+import { EffortMode, WorkoutToolsCard } from '../components/workout/WorkoutToolsCard';
+import { StarterPlansModal } from '../components/workout/StarterPlansModal';
+import { ExploreMuscles, ExplorePick } from '../components/workout/ExploreMuscles';
 import { WorkoutShareData, WorkoutShareModal } from '../components/workout/WorkoutShareModal';
 import { evaluateAchievements, newlyEarned } from '../lib/achievements';
 import { emptyData } from '../lib/data';
@@ -87,6 +94,10 @@ type WorkoutSet = {
   weight: string;
   reps: string;
   completed: boolean;
+  /** Warm-up sets don't count towards volume or records. */
+  kind?: 'warmup' | 'drop';
+  /** Stored as RPE (1-10); RIR is 10 minus this. */
+  effort?: string;
 };
 
 type Exercise = {
@@ -94,6 +105,8 @@ type Exercise = {
   name: string;
   muscle: string;
   sets: WorkoutSet[];
+  /** Exercises sharing this id are a superset. */
+  group?: string;
   catalogueId?: string;
   equipment?: string;
   description?: string;
@@ -475,8 +488,6 @@ function WorkoutScreen() {
   const [plan, setPlan] = useState<DayPlan>(DEFAULT_PLAN);
   const [selectedDay, setSelectedDay] = useState<string>(getTodayName());
   const [sessions, setSessions] = useState<Record<string, Exercise[]>>({});
-  const [showExerciseList, setShowExerciseList] = useState(false);
-  const [exerciseSearch, setExerciseSearch] = useState('');
   const [editingPlan, setEditingPlan] = useState(false);
   const [loadingPlan, setLoadingPlan] = useState(true);
   const [saveStatus, setSaveStatus] = useState('Loading plan...');
@@ -492,8 +503,47 @@ function WorkoutScreen() {
   const [metaLoaded, setMetaLoaded] = useState(false);
   const [shareData, setShareData] = useState<WorkoutShareData | null>(null);
   const [afterShare, setAfterShare] = useState<(() => void) | null>(null);
+  const [effortMode, setEffortModeState] = useState<EffortMode>('off');
+  const [rotationOn, setRotationOn] = useState(false);
+  const [deloadStart, setDeloadStart] = useState<number | null>(null);
+  const [showStarter, setShowStarter] = useState(false);
 
   const exercises = sessions[selectedDay] ?? [];
+
+  // Saved choices for the extra training tools.
+  useEffect(() => {
+    (async () => {
+      try {
+        const [e, r, d] = await Promise.all([
+          AsyncStorage.getItem(KEYS.effortMode),
+          AsyncStorage.getItem(KEYS.rotation),
+          AsyncStorage.getItem(KEYS.deloadStart),
+        ]);
+        if (e === 'rpe' || e === 'rir') setEffortModeState(e);
+        if (r === '1') setRotationOn(true);
+        const t = Number(d);
+        if (Number.isFinite(t) && t > 0) setDeloadStart(t);
+      } catch {
+        // Defaults are fine.
+      }
+    })();
+  }, []);
+
+  // Keep the screen on while the workout timer is running (can be switched off in Profile).
+  const trainingActive = clockStart !== null;
+  useEffect(() => {
+    if (!trainingActive) return;
+    let alive = true;
+    AsyncStorage.getItem(KEYS.keepAwake)
+      .then((v) => {
+        if (alive && v !== '0') keepAwake('workout');
+      })
+      .catch(() => keepAwake('workout'));
+    return () => {
+      alive = false;
+      allowSleep('workout');
+    };
+  }, [trainingActive]);
   const selectedMuscles = plan[selectedDay] ?? [];
 
   // Restore saved workout sessions when the screen opens.
@@ -675,7 +725,7 @@ function WorkoutScreen() {
       exercise.sets.reduce(
         (setTotal, set) =>
           setTotal +
-          (set.completed
+          (set.completed && set.kind !== 'warmup'
             ? Math.max(0, Number(set.weight) || 0) *
               Math.max(0, Number(set.reps) || 0)
             : 0),
@@ -684,14 +734,6 @@ function WorkoutScreen() {
     0
   );
 
-  const availableExercises = useMemo(
-    () =>
-      EXERCISE_LIBRARY.filter((item) =>
-        selectedMuscles.includes(item.muscle) &&
-        exerciseNameKey(item.name).includes(exerciseNameKey(exerciseSearch))
-      ),
-    [selectedMuscles, exerciseSearch]
-  );
 
   function updateCurrentSession(updater: (current: Exercise[]) => Exercise[]) {
     setSessions((current) => ({
@@ -711,15 +753,13 @@ function WorkoutScreen() {
     });
   }
 
-  function addExercise(name: string, muscle: string) {
-    const catalogueItem = CATALOGUE_EXERCISES.find(
-      (item) => exerciseNameKey(item.name) === exerciseNameKey(name) && item.muscle === muscle
-    );
+  /** Adds an exercise picked in Explore muscles to the selected day, keeping the explorer open. */
+  function addFromExplorer(pick: ExplorePick) {
+    const item = CATALOGUE_EXERCISES.find((c) => c.catalogueId === pick.id);
     updateCurrentSession((current) => [
       ...current,
-      createExercise(name, muscle, catalogueItem),
+      item ? createExercise(item.name, item.muscle, item) : createExercise(pick.name, 'Legs'),
     ]);
-    setShowExerciseList(false);
   }
 
   function updateSet(
@@ -751,7 +791,11 @@ function WorkoutScreen() {
     if (willComplete) {
       // First tick starts the workout clock; every tick starts the rest timer.
       setClockStart((current) => current ?? Date.now());
-      if (restPrefs.auto) {
+      const list = exercises;
+      const at = list.findIndex((e) => e.id === exerciseId);
+      const inSuperset = at >= 0 && !!list[at].group && list[at + 1]?.group === list[at].group;
+      // In a superset you go straight to the partner exercise; rest starts after the last one.
+      if (restPrefs.auto && !inSuperset) {
         setRest({ endsAt: Date.now() + restPrefs.seconds * 1000, total: restPrefs.seconds });
       }
     }
@@ -828,7 +872,6 @@ function WorkoutScreen() {
     }
 
     updateCurrentSession(() => built);
-    setShowExerciseList(false);
   }
 
   /** Last session summary + suggestion for one exercise, or null if never done. */
@@ -892,8 +935,167 @@ function WorkoutScreen() {
   }
 
   function removeExercise(exerciseId: string) {
+    updateCurrentSession((current) => tidyGroups(current.filter((exercise) => exercise.id !== exerciseId)));
+  }
+
+  /** A superset needs at least two exercises. */
+  function tidyGroups(list: Exercise[]): Exercise[] {
+    const counts = new Map<string, number>();
+    list.forEach((e) => e.group && counts.set(e.group, (counts.get(e.group) ?? 0) + 1));
+    return list.map((e) => (e.group && (counts.get(e.group) ?? 0) < 2 ? { ...e, group: undefined } : e));
+  }
+
+  function toggleSuperset(exerciseId: string) {
+    updateCurrentSession((current) => {
+      const at = current.findIndex((e) => e.id === exerciseId);
+      if (at < 0) return current;
+      const me = current[at];
+      if (me.group) {
+        return tidyGroups(current.map((e) => (e.id === exerciseId ? { ...e, group: undefined } : e)));
+      }
+      const prev = current[at - 1];
+      if (!prev) return current;
+      const gid = prev.group ?? `ss-${Date.now()}`;
+      return current.map((e) => (e.id === exerciseId || e.id === prev.id ? { ...e, group: gid } : e));
+    });
+  }
+
+  // Tap a set number: normal, then warm-up, then drop set, then back.
+  function cycleSetKind(exerciseId: string, setIndex: number) {
     updateCurrentSession((current) =>
-      current.filter((exercise) => exercise.id !== exerciseId)
+      current.map((exercise) =>
+        exercise.id === exerciseId
+          ? {
+              ...exercise,
+              sets: exercise.sets.map((set, index) => {
+                if (index !== setIndex) return set;
+                const kind = set.kind === undefined ? 'warmup' : set.kind === 'warmup' ? 'drop' : undefined;
+                return { ...set, kind };
+              }),
+            }
+          : exercise
+      )
+    );
+  }
+
+  function updateEffort(exerciseId: string, setIndex: number, value: string) {
+    const pattern = effortMode === 'rir' ? /^\d?$/ : /^(\d{0,2})(\.5?)?$/;
+    if (!pattern.test(value)) return;
+    if (value !== '' && Number(value) > 10) return;
+    // RIR is kept as RPE inside, so history reads the same either way.
+    const stored = effortMode === 'rir' && value !== '' ? String(10 - Number(value)) : value;
+    updateCurrentSession((current) =>
+      current.map((exercise) =>
+        exercise.id === exerciseId
+          ? {
+              ...exercise,
+              sets: exercise.sets.map((set, index) =>
+                index === setIndex ? { ...set, effort: stored === '' ? undefined : stored } : set
+              ),
+            }
+          : exercise
+      )
+    );
+  }
+
+  function effortShown(set: WorkoutSet): string {
+    if (!set.effort) return '';
+    return effortMode === 'rir' ? String(Math.max(0, 10 - Number(set.effort))) : set.effort;
+  }
+
+  function effortColor(set: WorkoutSet): string {
+    const rpe = Number(set.effort);
+    if (!rpe) return 'transparent';
+    if (rpe >= 9.5) return '#F87171';
+    if (rpe >= 8.5) return '#FB923C';
+    if (rpe >= 7.5) return '#FBBF24';
+    return '#34D399';
+  }
+
+  function setEffortMode(mode: EffortMode) {
+    setEffortModeState(mode);
+    void AsyncStorage.setItem(KEYS.effortMode, mode);
+  }
+
+  function toggleRotation(on: boolean) {
+    setRotationOn(on);
+    void AsyncStorage.setItem(KEYS.rotation, on ? '1' : '0');
+  }
+
+  const DELOAD_DAYS = 7;
+  const deloadDaysLeft =
+    deloadStart !== null && Date.now() - deloadStart < DELOAD_DAYS * 86400000
+      ? Math.max(1, Math.ceil((deloadStart + DELOAD_DAYS * 86400000 - Date.now()) / 86400000))
+      : null;
+
+  function toggleDeload() {
+    if (deloadDaysLeft !== null) {
+      setDeloadStart(null);
+      void AsyncStorage.removeItem(KEYS.deloadStart);
+    } else {
+      const t = Date.now();
+      setDeloadStart(t);
+      void AsyncStorage.setItem(KEYS.deloadStart, String(t));
+    }
+  }
+
+  // About 10% lighter, and one set fewer on exercises with three or more. Only sets not yet done.
+  function applyDeload() {
+    updateCurrentSession((current) =>
+      current.map((exercise) => {
+        const inc = incrementFor(exercise.equipment, exercise.muscle) || 1;
+        let sets = exercise.sets.map((set) => {
+          if (set.completed || set.kind === 'warmup') return set;
+          const w = Number(set.weight) || 0;
+          if (w <= 0) return set;
+          const lighter = Math.max(inc, Math.round((w * 0.9) / inc) * inc);
+          return { ...set, weight: String(Math.round(lighter * 100) / 100) };
+        });
+        if (sets.length >= 3 && !sets[sets.length - 1].completed) sets = sets.slice(0, -1);
+        return { ...exercise, sets };
+      })
+    );
+    notify('Deload applied', 'Today\'s weights are about 10% lighter. Keep the reps easy and stop well short of failure.');
+  }
+
+  // Rotation: the workout after the one you did last, whatever day it is.
+  const nextUp = useMemo(() => {
+    const order = DAYS.filter((d) => (plan[d] ?? []).length > 0);
+    if (order.length === 0) return null;
+    const lastDay = historyRecords.length > 0 ? historyRecords[historyRecords.length - 1].day : undefined;
+    const at = lastDay ? order.indexOf(lastDay) : -1;
+    const day = order[(at + 1) % order.length];
+    return { day, groups: plan[day] ?? [] };
+  }, [plan, historyRecords]);
+
+  function applyStarter(starter: StarterPlan) {
+    confirmAction(
+      `Use ${starter.name}?`,
+      'This replaces your weekly plan and any workouts you have set up but not finished. Saved history is not changed.',
+      'Use plan',
+      () => {
+        const nextPlan: DayPlan = {};
+        const built: Record<string, Exercise[]> = {};
+        DAYS.forEach((day) => {
+          const entry = starter.days[day];
+          nextPlan[day] = entry ? entry.groups : [];
+          built[day] = (entry ? entry.picks : [])
+            .map((pick) => {
+              const item = CATALOGUE_EXERCISES.find(
+                (candidate) => exerciseNameKey(candidate.name) === exerciseNameKey(pick.name)
+              );
+              if (!item) return null;
+              const last = lastSession(historyRecords, item.name);
+              return createTemplateExercise(pick, item, last?.sets);
+            })
+            .filter((e): e is Exercise => e !== null);
+        });
+        setPlan(nextPlan);
+        setSessions(built);
+        setShowStarter(false);
+        haptic.success();
+      },
+      false
     );
   }
 
@@ -970,7 +1172,6 @@ function WorkoutScreen() {
             })),
           }))
         );
-        setShowExerciseList(false);
         setRest(null);
         setClockStart(null);
         setNotes('');
@@ -980,7 +1181,7 @@ function WorkoutScreen() {
       // checkboxes happens when the card is closed.
       const top = exercises
         .map((exercise) => {
-          const done = exercise.sets.filter((set) => set.completed);
+          const done = exercise.sets.filter((set) => set.completed && set.kind !== 'warmup');
           let best: { w: number; r: number } | null = null;
           let vol = 0;
           done.forEach((set) => {
@@ -1035,6 +1236,7 @@ function WorkoutScreen() {
   return (
     <View style={styles.root}>
     <WorkoutShareModal data={shareData} onClose={closeShare} />
+    <StarterPlansModal visible={showStarter} onClose={() => setShowStarter(false)} onPick={applyStarter} />
     <ScrollView
       style={styles.screen}
       contentContainerStyle={styles.container}
@@ -1052,15 +1254,6 @@ function WorkoutScreen() {
         </Text>
       </TouchableOpacity>
 
-      <TouchableOpacity
-        style={styles.progressButton}
-        onPress={() => router.push('/exercise-progress')}
-      >
-        <Text style={styles.progressButtonText}>
-          📈 Exercise Progress
-        </Text>
-      </TouchableOpacity>
-
       <View style={styles.daySelector}>
         {DAYS.map((day) => {
           const active = selectedDay === day;
@@ -1069,7 +1262,6 @@ function WorkoutScreen() {
               key={day}
               onPress={() => {
                 setSelectedDay(day);
-                setShowExerciseList(false);
               }}
               style={[styles.dayButton, active && styles.dayButtonActive]}
             >
@@ -1097,7 +1289,6 @@ function WorkoutScreen() {
           <TouchableOpacity
             onPress={() => {
               setEditingPlan((current) => !current);
-              setShowExerciseList(false);
             }}
             style={styles.editButton}
           >
@@ -1175,6 +1366,21 @@ function WorkoutScreen() {
         </View>
       </View>
 
+      <WorkoutToolsCard
+        effortMode={effortMode}
+        onEffortMode={setEffortMode}
+        rotationOn={rotationOn}
+        onRotation={toggleRotation}
+        nextUp={nextUp}
+        onOpenNext={() => nextUp && setSelectedDay(nextUp.day)}
+        deloadDaysLeft={deloadDaysLeft}
+        onToggleDeload={toggleDeload}
+        onApplyDeload={applyDeload}
+        canApplyDeload={exercises.length > 0}
+        onStarter={() => setShowStarter(true)}
+        onImport={() => router.push(ROUTES.importExport)}
+      />
+
       {exercises.length > 0 && (
         <View style={styles.sessionBar}>
           <View style={styles.sessionRow}>
@@ -1233,7 +1439,7 @@ function WorkoutScreen() {
         </View>
       )}
 
-      {!loadingPlan && selectedMuscles.length > 0 && exercises.length === 0 && !showExerciseList && (
+      {!loadingPlan && selectedMuscles.length > 0 && exercises.length === 0 && (
         <TouchableOpacity
           style={styles.autoBuildButton}
           onPress={autoBuild}
@@ -1266,16 +1472,35 @@ function WorkoutScreen() {
         </View>
       )}
 
-      {exercises.map((exercise, exerciseIndex) => (
-        <View key={exercise.id} style={styles.exerciseCard}>
+      {exercises.map((exercise, exerciseIndex) => {
+        // Superset label like A1 / A2 for linked exercises.
+        let supersetLabel = '';
+        if (exercise.group) {
+          const groupIds: string[] = [];
+          exercises.forEach((e) => e.group && !groupIds.includes(e.group) && groupIds.push(e.group));
+          const letter = String.fromCharCode(65 + groupIds.indexOf(exercise.group));
+          const position = exercises.filter((e, i) => e.group === exercise.group && i <= exerciseIndex).length;
+          supersetLabel = `${letter}${position}`;
+        }
+        return (
+        <View key={exercise.id} style={[styles.exerciseCard, exercise.group && styles.supersetCard]}>
           <View style={styles.exerciseHeader}>
             <View style={styles.exerciseTitleContainer}>
               <Text style={styles.exerciseNumber}>
-                {exercise.muscle.toUpperCase()} · EXERCISE{' '}
+                {supersetLabel ? `SUPERSET ${supersetLabel} · ` : ''}{exercise.muscle.toUpperCase()} · EXERCISE{' '}
                 {String(exerciseIndex + 1).padStart(2, '0')}
               </Text>
               <Text style={styles.exerciseTitle}>{exercise.name}</Text>
             </View>
+            {exerciseIndex > 0 || exercise.group ? (
+              <TouchableOpacity
+                accessibilityLabel={exercise.group ? `Unlink ${exercise.name} from superset` : `Superset ${exercise.name} with the exercise above`}
+                onPress={() => toggleSuperset(exercise.id)}
+                style={styles.supersetButton}
+              >
+                <Text style={styles.supersetText}>{exercise.group ? 'Unlink' : 'Superset'}</Text>
+              </TouchableOpacity>
+            ) : null}
             <TouchableOpacity
               accessibilityLabel={`Remove ${exercise.name}`}
               onPress={() => removeExercise(exercise.id)}
@@ -1359,6 +1584,9 @@ function WorkoutScreen() {
             <Text style={[styles.tableHeading, styles.setColumn]}>SET</Text>
             <Text style={[styles.tableHeading, styles.inputColumn]}>KG</Text>
             <Text style={[styles.tableHeading, styles.inputColumn]}>REPS</Text>
+            {effortMode !== 'off' ? (
+              <Text style={[styles.tableHeading, styles.inputColumn]}>{effortMode.toUpperCase()}</Text>
+            ) : null}
             <Text style={[styles.tableHeading, styles.doneColumn]}>DONE</Text>
           </View>
 
@@ -1367,7 +1595,27 @@ function WorkoutScreen() {
               key={`${exercise.id}-set-${setIndex}`}
               style={[styles.setRow, set.completed && styles.completedSetRow]}
             >
-              <Text style={styles.setNumber}>{setIndex + 1}</Text>
+              <TouchableOpacity
+                haptic="selection"
+                onPress={() => cycleSetKind(exercise.id, setIndex)}
+                style={styles.setNumberButton}
+                accessibilityRole="button"
+                accessibilityLabel={`Set ${setIndex + 1}, ${set.kind === 'warmup' ? 'warm-up' : set.kind === 'drop' ? 'drop set' : 'normal'}. Tap to change the type`}
+              >
+                <Text
+                  style={[
+                    styles.setNumberText,
+                    set.kind === 'warmup' && { color: '#FBBF24' },
+                    set.kind === 'drop' && { color: '#F472B6' },
+                  ]}
+                >
+                  {set.kind === 'warmup'
+                    ? 'W'
+                    : set.kind === 'drop'
+                      ? 'D'
+                      : exercise.sets.slice(0, setIndex + 1).filter((s) => s.kind !== 'warmup').length}
+                </Text>
+              </TouchableOpacity>
               <TextInput
                 style={styles.numberInput}
                 value={set.weight}
@@ -1390,6 +1638,19 @@ function WorkoutScreen() {
                 selectionColor={palette.accent}
                 accessibilityLabel={`Set ${setIndex + 1} repetitions`}
               />
+              {effortMode !== 'off' ? (
+                <TextInput
+                  style={[styles.numberInput, { borderWidth: 1.5, borderColor: effortColor(set) }]}
+                  value={effortShown(set)}
+                  onChangeText={(value) => updateEffort(exercise.id, setIndex, value)}
+                  keyboardType="decimal-pad"
+                  selectTextOnFocus
+                  placeholder={effortMode === 'rpe' ? '8' : '2'}
+                  placeholderTextColor="#6B7280"
+                  selectionColor={palette.accent}
+                  accessibilityLabel={`Set ${setIndex + 1} ${effortMode.toUpperCase()}`}
+                />
+              ) : null}
               <TouchableOpacity
                 haptic={set.completed ? 'light' : 'medium'}
                 onPress={() => toggleSet(exercise.id, setIndex)}
@@ -1437,71 +1698,8 @@ function WorkoutScreen() {
             </TouchableOpacity>
           </View>
         </View>
-      ))}
-
-      {!loadingPlan && selectedMuscles.length > 0 && !showExerciseList && (
-        <TouchableOpacity
-          style={styles.addExerciseButton}
-          onPress={() => { setExerciseSearch(''); setShowExerciseList(true); }}
-        >
-          <Text style={styles.addExerciseText}>+ Add Exercise</Text>
-        </TouchableOpacity>
-      )}
-
-      {showExerciseList && (
-        <View style={styles.exerciseCard}>
-          <Text style={styles.cardTitle}>Choose an Exercise</Text>
-          <Text style={styles.description}>
-            Search {EXERCISE_LIBRARY.length}+ exercises matching {selectedDay}'s assigned muscle groups.
-          </Text>
-          <TextInput
-            style={styles.exerciseSearchInput}
-            value={exerciseSearch}
-            onChangeText={setExerciseSearch}
-            placeholder="Search exercise (e.g. incline press, cable row)"
-            placeholderTextColor="#858B99"
-            autoCapitalize="none"
-            clearButtonMode="while-editing"
-          />
-          <Text style={styles.exerciseCount}>{availableExercises.length} matching exercises</Text>
-
-          {availableExercises.length === 0 ? (
-            <Text style={styles.description}>
-              No exercises are available for this plan.
-            </Text>
-          ) : (
-            availableExercises.map((item, index) => (
-    <TouchableOpacity
-      key={`${item.muscle}:${item.name}:${index}`}
-      style={styles.exerciseOption}
-      onPress={() => addExercise(item.name, item.muscle)}
-              >
-                <ExerciseListThumbnail
-  uri={getExerciseMediaById(
-    CATALOGUE_EXERCISES.find(
-      (catalogueItem) =>
-        exerciseNameKey(catalogueItem.name) === exerciseNameKey(item.name) &&
-        catalogueItem.muscle === item.muscle
-    )?.catalogueId ?? ''
-  ).still}
-/>
-                <View style={styles.optionTextContainer}>
-                  <Text style={styles.exerciseOptionText}>{item.name}</Text>
-                  <Text style={styles.optionMuscle}>{item.muscle}</Text>
-                </View>
-                <Text style={styles.optionPlus}>+</Text>
-              </TouchableOpacity>
-            ))
-          )}
-
-          <TouchableOpacity
-            style={styles.cancelButton}
-            onPress={() => { setShowExerciseList(false); setExerciseSearch(''); }}
-          >
-            <Text style={styles.cancelText}>Cancel</Text>
-          </TouchableOpacity>
-        </View>
-      )}
+        );
+      })}
 
       {exercises.length > 0 && (
         <TextInput
@@ -1520,6 +1718,15 @@ function WorkoutScreen() {
         <TouchableOpacity style={styles.finishButton} onPress={finishWorkout}>
           <Text style={styles.finishButtonText}>Finish Workout</Text>
         </TouchableOpacity>
+      )}
+
+      {!loadingPlan && (
+        <ExploreMuscles
+          inline
+          visible
+          onAdd={addFromExplorer}
+          dayLabel={selectedDay}
+        />
       )}
 
       <Text style={styles.footer}>
@@ -1580,22 +1787,6 @@ const styles = themedStyles(() => ({
     marginBottom: 16,
   },
   historyButtonText: {
-    color: palette.accent,
-    fontSize: 13,
-    fontWeight: '800',
-  },
-    progressButton: {
-    alignSelf: 'flex-start',
-    backgroundColor: glass.fill, ...glass.web,
-    borderWidth: 1,
-    borderColor: glass.tintEdge,
-    borderRadius: 11,
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    marginBottom: 16,
-    marginTop: -8,
-  },
-  progressButtonText: {
     color: palette.accent,
     fontSize: 13,
     fontWeight: '800',
@@ -1955,6 +2146,11 @@ const styles = themedStyles(() => ({
     borderColor: glass.tintEdge,
     backgroundColor: glass.tint,
   },
+  setNumberButton: { flex: 0.65, alignItems: 'center', justifyContent: 'center', paddingVertical: 4 },
+  setNumberText: { color: '#FFFFFF', fontWeight: '800', fontSize: 15, textAlign: 'center' },
+  supersetCard: { borderLeftWidth: 3, borderLeftColor: palette.accent },
+  supersetButton: { paddingVertical: 7, paddingHorizontal: 10, backgroundColor: palette.alpha(0.16), borderRadius: 8 },
+  supersetText: { color: palette.accent, fontSize: 11, fontWeight: '800' },
   setNumber: {
     color: '#FFFFFF',
     flex: 0.65,

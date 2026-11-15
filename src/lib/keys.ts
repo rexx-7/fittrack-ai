@@ -24,6 +24,11 @@ export const KEYS = {
   photosIndex: '@fittrack_ai_photos_index_v1',
   customRoutes: '@fittrack_ai_custom_routes_v1',
   hapticsEnabled: '@fittrack_ai_haptics_enabled_v1',
+  effortMode: '@fittrack_ai_effort_mode_v1',
+  rotation: '@fittrack_ai_rotation_mode_v1',
+  deloadStart: '@fittrack_ai_deload_start_v1',
+  keepAwake: '@fittrack_ai_keep_awake_v1',
+  muscleRanges: '@fittrack_ai_muscle_ranges_v1',
   appIconFollowsTheme: '@fittrack_ai_app_icon_follows_theme_v1',
   player: '@fittrack_ai_player_v1',
 } as const;

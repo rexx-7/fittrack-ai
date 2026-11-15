@@ -49,6 +49,7 @@ function TabLayout() {
         <Tabs.Screen name="measurements" options={{ title: 'Measurements', href: null }} />
         <Tabs.Screen name="photos" options={{ title: 'Progress photos', href: null }} />
         <Tabs.Screen name="backup" options={{ title: 'Backup', href: null }} />
+        <Tabs.Screen name="import-export" options={{ title: 'Import & export', href: null }} />
         <Tabs.Screen name="explore" options={{ href: null }} />
       </Tabs>
 

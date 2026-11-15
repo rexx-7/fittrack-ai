@@ -13,6 +13,7 @@ import {
   View,
 } from 'react-native';
 import { hapticsEnabled, setHapticsEnabled } from '../lib/haptics';
+import { KEYS as APP_KEYS } from '../lib/keys';
 import { appIconFollowsTheme, appIconSupported, setAppIconFollowsTheme } from '../lib/appIcon';
 import { useGlassTheme } from '../components/ui/GlassThemeProvider';
 import { TouchableOpacity } from '../components/ui/Haptic';
@@ -77,10 +78,14 @@ function ProfileScreen() {
   const [profile, setProfile] = useState<UserProfile>(DEFAULT_PROFILE);
   const [hapticsOn, setHapticsOn] = useState(hapticsEnabled());
   const [iconOn, setIconOn] = useState(true);
+  const [awakeOn, setAwakeOn] = useState(true);
   const { themeId: currentThemeId } = useGlassTheme();
   const iconSupported = appIconSupported();
   useEffect(() => {
     void appIconFollowsTheme().then(setIconOn);
+    AsyncStorage.getItem(APP_KEYS.keepAwake)
+      .then((v) => setAwakeOn(v !== '0'))
+      .catch(() => undefined);
   }, []);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -597,6 +602,7 @@ function ProfileScreen() {
           { emoji: '📊', title: 'Insights', sub: 'Weekly report, streaks, records and badges', route: ROUTES.insights },
           { emoji: '📏', title: 'Body measurements', sub: 'Track chest, arms, waist and more', route: ROUTES.measurements },
           { emoji: '📸', title: 'Progress photos', sub: 'Private before and after photos', route: ROUTES.photos },
+          { emoji: '📥', title: 'Import & export workouts', sub: 'Strong, Hevy and FitNotes CSV in, CSV out', route: ROUTES.importExport },
           { emoji: '💾', title: 'Backup & restore', sub: 'Keep your data safe when switching phones', route: ROUTES.backup },
         ].map((item, index) => (
           <TouchableOpacity
@@ -672,6 +678,25 @@ function ProfileScreen() {
           }}
           trackColor={{ false: 'rgba(255,255,255,0.16)', true: palette.alpha(0.55) }}
           thumbColor={hapticsOn ? palette.accent : '#C7CBD4'}
+        />
+      </View>
+
+      <View style={styles.preferenceCard}>
+        <View style={styles.preferenceTextContainer}>
+          <Text style={styles.preferenceTitle}>Keep screen on while training</Text>
+          <Text style={styles.preferenceDescription}>
+            Stops the screen locking during a workout or a Cardio recording.
+          </Text>
+        </View>
+
+        <Switch
+          value={awakeOn}
+          onValueChange={(value) => {
+            setAwakeOn(value);
+            void AsyncStorage.setItem(APP_KEYS.keepAwake, value ? '1' : '0');
+          }}
+          trackColor={{ false: 'rgba(255,255,255,0.16)', true: palette.alpha(0.55) }}
+          thumbColor={awakeOn ? palette.accent : '#C7CBD4'}
         />
       </View>
 

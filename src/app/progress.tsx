@@ -22,6 +22,14 @@ import { daysBetween, parseDateKey, shortDate, shortMonthYear } from '../lib/dat
 import { confirmAction, notify } from '../lib/dialogs';
 import { KEYS } from '../lib/keys';
 import { ROUTES } from '../lib/nav';
+import { MusclesCard } from '../components/progress/MusclesCard';
+import {
+  EffortSection,
+  LiftsSection,
+  SectionHeading,
+  StatsOverview,
+  StrengthLevels,
+} from '../components/progress/StatsSections';
 import { useFitnessData } from '../hooks/use-fitness-data';
 
 type WeightEntry = {
@@ -142,7 +150,7 @@ function WeightTrend({
 
 function ProgressScreen() {
   const router = useRouter();
-  const { report } = useFitnessData();
+  const { data, report } = useFitnessData();
   const [entries, setEntries] = useState<WeightEntry[]>([]);
   const [weightInput, setWeightInput] = useState('');
   const [loading, setLoading] = useState(true);
@@ -311,10 +319,12 @@ function ProgressScreen() {
       contentContainerStyle={styles.content}
       keyboardShouldPersistTaps="handled"
     >
-      <Text style={styles.heading}>Your Progress</Text>
-      <Text style={styles.subtitle}>
-        Small improvements. Stronger every day. 💪
-      </Text>
+      <Text style={styles.heading}>Stats</Text>
+      <Text style={styles.subtitle}>Progress & history</Text>
+
+      {data ? <StatsOverview workouts={data.workouts} weights={data.weights} /> : null}
+
+      <SectionHeading title="Body" />
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>CURRENT WEIGHT</Text>
@@ -441,11 +451,13 @@ function ProgressScreen() {
       </View>
 
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>TRACK MORE THAN WEIGHT</Text>
+        <Text style={styles.cardTitle}>MORE</Text>
         {[
           { emoji: '📊', title: 'Insights', sub: 'Weekly report, streaks, records and badges', route: ROUTES.insights },
           { emoji: '📏', title: 'Body measurements', sub: 'Chest, arms, waist and more, in cm', route: ROUTES.measurements },
           { emoji: '📸', title: 'Progress photos', sub: 'Before and after, private on your phone', route: ROUTES.photos },
+          { emoji: '🗂️', title: 'Workout history', sub: 'Every workout, set by set', route: ROUTES.history },
+          { emoji: '📥', title: 'Import & export', sub: 'Strong, Hevy and FitNotes CSV in, CSV out', route: ROUTES.importExport },
         ].map((item, index) => (
           <Pressable
             key={item.title}
@@ -496,6 +508,28 @@ function ProgressScreen() {
           ))
         )}
       </View>
+
+      <SectionHeading title="Lifts" />
+      <View style={styles.card}>
+        <Pressable
+          onPress={() => router.navigate(ROUTES.exerciseProgress)}
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.toolRow, pressed && styles.pressedButton]}
+        >
+          <Text style={styles.toolEmoji}>📈</Text>
+          <View style={styles.toolText}>
+            <Text style={styles.toolTitle}>Exercise progress</Text>
+            <Text style={styles.toolSub}>Weight, reps and volume for each exercise over time</Text>
+          </View>
+          <Text style={styles.toolArrow}>›</Text>
+        </Pressable>
+      </View>
+      {data ? <LiftsSection workouts={data.workouts} /> : null}
+      <MusclesCard />
+      {data ? <StrengthLevels workouts={data.workouts} bodyKg={currentWeight} /> : null}
+
+      <SectionHeading title="Effort" />
+      {data ? <EffortSection workouts={data.workouts} /> : null}
 
       <Text style={styles.footer}>CONSISTENCY BUILDS PROGRESS.</Text>
     </ScrollView>

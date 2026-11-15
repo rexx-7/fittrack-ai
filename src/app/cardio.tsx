@@ -13,6 +13,8 @@ import { CardioMap } from '../components/cardio/CardioMap';
 import { Sheet } from '../components/cardio/Sheet';
 import { ClaimResult, claimRunOnline } from '../lib/online';
 import { haptic } from '../lib/haptics';
+import { allowSleep, keepAwake } from '../lib/awake';
+import { KEYS } from '../lib/keys';
 import { palette, themedStyles } from '../constants/themes';
 import {
   beginLocationRecording, CardioSession, CardioType, elapsedSeconds, estimateCalories,
@@ -120,6 +122,20 @@ function CardioScreen() {
     return () => { clearInterval(sync); };
   }, [refresh]);
   const hasSession = !!session;
+  // Keep the screen on during a recording (can be switched off in Profile).
+  useEffect(() => {
+    if (!hasSession) return;
+    let alive = true;
+    AsyncStorage.getItem(KEYS.keepAwake)
+      .then((v) => {
+        if (alive && v !== '0') keepAwake('cardio');
+      })
+      .catch(() => keepAwake('cardio'));
+    return () => {
+      alive = false;
+      allowSleep('cardio');
+    };
+  }, [hasSession]);
   useEffect(() => {
     if (!hasSession) return;
     const clock = setInterval(() => setTick(Date.now()), 1000);
