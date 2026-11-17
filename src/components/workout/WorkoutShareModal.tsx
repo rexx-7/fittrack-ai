@@ -91,7 +91,7 @@ export function WorkoutShareModal({ data, onClose }: Props) {
                 {data.top.length > 0 ? (
                   <View style={styles.list}>
                     {data.top.map((t, i) => (
-                      <Text key={`${t.name}-${i}`} style={styles.listLine} numberOfLines={1}>
+                      <Text key={`${t.name}-${i}`} style={styles.listLine} >
                         {t.name}{t.detail ? `  ·  ${t.detail}` : ''}
                       </Text>
                     ))}
@@ -102,7 +102,7 @@ export function WorkoutShareModal({ data, onClose }: Props) {
                   <View style={styles.list}>
                     <Text style={styles.prTitle}>🏆 {data.prs.length} new personal record{data.prs.length === 1 ? '' : 's'}</Text>
                     {data.prs.slice(0, 3).map((p, i) => (
-                      <Text key={i} style={styles.listLine} numberOfLines={1}>{p}</Text>
+                      <Text key={i} style={styles.listLine}>{p}</Text>
                     ))}
                   </View>
                 ) : null}
@@ -132,26 +132,26 @@ const styles = themedStyles(() => ({
   scroll: { alignItems: 'center', paddingVertical: 60, paddingHorizontal: 20, gap: 14 },
   heading: { color: '#FFFFFF', fontSize: 20, fontWeight: '800', marginBottom: 4 },
   preview: {
-    width: 320, borderRadius: 24, paddingVertical: 24, alignItems: 'center',
+    width: 340, borderRadius: 24, paddingVertical: 24, alignItems: 'center',
     backgroundColor: 'rgba(255,255,255,0.05)', borderWidth: 1, borderColor: 'rgba(255,255,255,0.10)',
   },
   shot: { backgroundColor: 'transparent' },
-  card: { width: 270, paddingVertical: 12, alignItems: 'center', backgroundColor: 'transparent' },
+  card: { width: 296, paddingVertical: 12, paddingHorizontal: 10, alignItems: 'center', backgroundColor: 'transparent' },
   label: { color: '#FFF', fontSize: 17, fontWeight: '700', textAlign: 'center', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
   date: { color: '#FFF', fontSize: 13, fontWeight: '600', marginTop: 2, opacity: 0.85, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
   gap: { marginTop: 22 },
   value: { color: '#FFF', fontSize: 38, fontWeight: '800', textAlign: 'center', marginTop: 4, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
-  list: { marginTop: 24, gap: 5, alignItems: 'center' },
-  listLine: { color: '#FFF', fontSize: 14, fontWeight: '700', textAlign: 'center', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
-  prTitle: { color: '#FFF', fontSize: 15, fontWeight: '900', textAlign: 'center', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
+  list: { marginTop: 24, gap: 7, alignItems: 'center', alignSelf: 'stretch' },
+  listLine: { color: '#FFF', fontSize: 14, fontWeight: '700', textAlign: 'center', alignSelf: 'stretch', flexShrink: 1, lineHeight: 19, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
+  prTitle: { color: '#FFF', fontSize: 15, fontWeight: '900', textAlign: 'center', alignSelf: 'stretch', textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
   brand: { color: '#FFF', fontSize: 22, fontWeight: '900', letterSpacing: 3, marginTop: 26, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
   shareBtn: {
-    width: 320, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center',
+    width: 340, height: 54, borderRadius: 27, alignItems: 'center', justifyContent: 'center',
     backgroundColor: palette.accent, marginTop: 6,
   },
   shareText: { color: '#0B0D12', fontSize: 16, fontWeight: '900' },
   doneBtn: {
-    width: 320, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center',
+    width: 340, height: 50, borderRadius: 25, alignItems: 'center', justifyContent: 'center',
     backgroundColor: 'rgba(255,255,255,0.10)',
   },
   doneText: { color: '#FFFFFF', fontSize: 15, fontWeight: '800' },

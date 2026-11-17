@@ -16,6 +16,11 @@ import {
   Player,
   claimCells,
   fetchCells,
+  fetchOwnerCells,
+  fetchRoutes,
+  routeDebug,
+  syncLocalRoutes,
+  OnlineRoute,
   fetchLeaderboard,
   getPlayer,
   savePlayer,
@@ -36,7 +41,16 @@ import {
   XY,
   boundsOf,
   buildTerritory,
+  cellAreaM2,
+  cellAt,
+  polygonArea,
+  HEX_SIZE,
+  cellCenter,
+  cellKey,
   cellRangeInView,
+  pxPerMetre,
+  RunResult,
+  runAt,
   drawPath,
   fitView,
   normalizeRoutes,
@@ -66,6 +80,34 @@ type Props = {
   children: (ctx: MapContext) => React.ReactNode;
 };
 
+type Inspect = {
+  name: string;
+  color: string;
+  mine: boolean;
+  /** Where on the map it was touched (Mercator). */
+  x: number;
+  y: number;
+  claimedAt: number;
+  areaKm2: number;
+  /** Total distance you ran, only known for your own territory. */
+  runKm: number | null;
+  /** Set when you touched a route you ran: that run's own numbers. */
+  run?: { type: string; km: number; startedAt: number; durationSec: number; areaKm2: number };
+};
+
+const fmtArea = (km2: number) => (km2 >= 10 ? km2.toFixed(1) : km2 >= 0.1 ? km2.toFixed(2) : km2.toFixed(3));
+const fmtDur = (sec: number) => {
+  const t = Math.round(sec);
+  const h = Math.floor(t / 3600);
+  const m = Math.floor((t % 3600) / 60);
+  const r = t % 60;
+  return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}:${String(r).padStart(2, '0')}`;
+};
+const ago = (t: number) => {
+  const days = Math.floor((Date.now() - t) / 86400000);
+  return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
+};
+
 const km = (m: number) => `${(m / 1000).toFixed(2)} km`;
 const typeEmoji = (t: string) => (t === 'Cycling' ? '🚴' : t === 'Hiking' ? '🥾' : t === 'Walking' ? '🚶' : '🏃');
 
@@ -82,6 +124,10 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
   const [pollTick, setPollTick] = useState(0);
   const [netError, setNetError] = useState(false);
   const [leaders, setLeaders] = useState<LeaderRow[]>([]);
+  const [onlineRoutes, setOnlineRoutes] = useState<OnlineRoute[]>([]);
+  const [routeNote, setRouteNote] = useState('');
+  const [inspect, setInspect] = useState<Inspect | null>(null);
+  const inspectSeq = useRef(0);
 
   const [sheet, setSheet] = useState<null | 'routes' | 'join' | 'setup' | 'leaders'>(null);
   const [saved, setSaved] = useState<SavedRoute[]>([]);
@@ -128,6 +174,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
   }, []);
 
   const territory = useMemo(() => buildTerritory(routes, now), [routes, now]);
+  const stats0 = territory.stats;
 
   /* ------------------------------ camera ------------------------------------ */
 
@@ -173,18 +220,41 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
     return () => clearInterval(id);
   }, [mode]);
 
+  // Share the real path of runs saved on this device, so everyone can see them.
+  useEffect(() => {
+    if (mode !== 'everyone' || !ONLINE_CONFIGURED || !player) return;
+    void syncLocalRoutes(routes).then((n) => {
+      setRouteNote(routeDebug.upload);
+      if (n > 0) setPollTick((t) => t + 1);
+    });
+  }, [mode, player, routes]);
+
   useEffect(() => {
     if (mode !== 'everyone' || !ONLINE_CONFIGURED || !view || size.w <= 0) return;
     if (view.zoom < 14) {
       setOthers([]);
+      setOnlineRoutes([]);
       return;
     }
     const range = cellRangeInView(view, size.w, size.h);
     let alive = true;
     const t = setTimeout(async () => {
       try {
-        const cells = await fetchCells(range);
+        const half = { w: size.w / 2 / pxPerMetre(view.zoom), h: size.h / 2 / pxPerMetre(view.zoom) };
+        const nw = unproject(view.cx - half.w, view.cy - half.h);
+        const se = unproject(view.cx + half.w, view.cy + half.h);
+        const [cells, found] = await Promise.all([
+          fetchCells(range),
+          fetchRoutes({
+            minLat: Math.min(nw.latitude, se.latitude),
+            maxLat: Math.max(nw.latitude, se.latitude),
+            minLng: Math.min(nw.longitude, se.longitude),
+            maxLng: Math.max(nw.longitude, se.longitude),
+          }),
+        ]);
         if (!alive) return;
+        setOnlineRoutes(found);
+        if (routeDebug.fetch) setRouteNote(routeDebug.fetch);
         setOthers(cells);
         setNetError(false);
         setNow(Date.now());
@@ -202,6 +272,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
     if (next === 'solo') {
       setMode('solo');
       setOthers([]);
+      setOnlineRoutes([]);
       return;
     }
     if (!ONLINE_CONFIGURED) {
@@ -237,6 +308,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
   /* ------------------------------ route drawing ----------------------------- */
 
   const startDrawing = () => {
+    setInspect(null);
     setSheet(null);
     setFollow(null);
     waypointsRef.current = [];
@@ -277,10 +349,120 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
     });
   };
 
+  const othersByKey = useMemo(() => {
+    const map = new Map<string, OnlineCell>();
+    others.forEach((o) => map.set(o.key, o));
+    return map;
+  }, [others]);
+
+  /** Touch the map: in draw mode place a point, otherwise show who owns the ground. */
   const onTap = (m: XY) => {
-    if (!drawing) return;
-    const { latitude, longitude } = unproject(m.x, m.y);
-    void addPoint({ latitude, longitude });
+    if (drawing) {
+      const { latitude, longitude } = unproject(m.x, m.y);
+      void addPoint({ latitude, longitude });
+      return;
+    }
+
+    const cell = cellAt(m.x, m.y);
+    const key = cellKey(cell.q, cell.r);
+    const centre = cellCenter(cell);
+    const cellM2 = cellAreaM2(centre.y);
+    const seq = ++inspectSeq.current;
+
+    const theirs = mode === 'everyone' ? othersByKey.get(key) : undefined;
+    const mineHere = territory.cells.get(key);
+
+    if (theirs && !(player && theirs.ownerId === player.id)) {
+      // Someone else's ground: show what is known now, then fill in their total.
+      const inView = others.filter((o) => o.ownerId === theirs.ownerId).length;
+      setInspect({
+        name: theirs.name,
+        color: theirs.color,
+        mine: false,
+        x: centre.x,
+        y: centre.y,
+        claimedAt: theirs.claimedAt,
+        areaKm2: (inView * cellM2) / 1e6,
+        runKm: null,
+      });
+      void fetchOwnerCells(theirs.ownerId).then((count) => {
+        if (count == null || inspectSeq.current !== seq) return;
+        setInspect((cur) => (cur ? { ...cur, areaKm2: Math.max(cur.areaKm2, (count * cellM2) / 1e6) } : cur));
+      });
+      haptic.light();
+      return;
+    }
+
+    // A route another player (or you, from another device) ran.
+    const tol = Math.max(HEX_SIZE * 0.6, 26 / pxPerMetre(view ? view.zoom : 15));
+    const online = mode === 'everyone' ? runAt<OnlineRoute>(onlineRoutes.filter((r) => !territory.runs.some((l) => l.id === r.id)), m.x, m.y, tol) : null;
+    if (online) {
+      const mineRoute = !!player && online.ownerId === player.id;
+      const loopArea = online.loopPolys.reduce((sum, poly) => sum + polygonArea(poly), 0);
+      const areaKm2 = loopArea / 1e6;
+      setInspect({
+        name: online.name,
+        color: online.color,
+        mine: mineRoute,
+        x: m.x,
+        y: m.y,
+        claimedAt: online.startedAt,
+        areaKm2: 0,
+        runKm: null,
+        run: { type: online.type, km: online.distanceM / 1000, startedAt: online.startedAt, durationSec: online.durationSec, areaKm2 },
+      });
+      void fetchOwnerCells(online.ownerId).then((count) => {
+        if (count == null || inspectSeq.current !== seq) return;
+        setInspect((cur) => (cur ? { ...cur, areaKm2: Math.max(cur.areaKm2, (count * cellM2) / 1e6), run: cur.run ? { ...cur.run } : cur.run } : cur));
+      });
+      haptic.light();
+      return;
+    }
+
+    // Your own territory: a filled loop or the glowing route of a run you did.
+    const tolerance = Math.max(HEX_SIZE * 0.6, 26 / pxPerMetre(view ? view.zoom : 15));
+    const hit = runAt<RunResult>(territory.runs, m.x, m.y, tolerance);
+    if (hit && !(theirs && !(player && theirs.ownerId === player.id))) {
+      const loopArea = hit.loopPolys.reduce((sum, poly) => sum + polygonArea(poly), 0);
+      const areaKm2 = (loopArea > 0 ? loopArea : hit.cells.length * cellM2) / 1e6;
+      setInspect({
+        name: player ? player.name : 'You',
+        color: player ? player.color : palette.accent,
+        mine: true,
+        x: m.x,
+        y: m.y,
+        claimedAt: hit.startedAt,
+        areaKm2: stats0.areaKm2,
+        runKm: routes.reduce((sum, r) => sum + r.distanceM, 0) / 1000,
+        run: { type: hit.type, km: hit.distanceM / 1000, startedAt: hit.startedAt, durationSec: hit.durationSec, areaKm2 },
+      });
+      haptic.light();
+      return;
+    }
+
+    if (mineHere || theirs) {
+      const runKm = routes.reduce((sum, r) => sum + r.distanceM, 0) / 1000;
+      setInspect({
+        name: player ? player.name : 'You',
+        color: player ? player.color : palette.accent,
+        mine: true,
+        x: centre.x,
+        y: centre.y,
+        claimedAt: mineHere ? mineHere.lastAt : theirs ? theirs.claimedAt : Date.now(),
+        areaKm2: stats0.areaKm2,
+        runKm,
+      });
+      if (player && mode === 'everyone') {
+        void fetchOwnerCells(player.id).then((count) => {
+          if (count == null || inspectSeq.current !== seq) return;
+          setInspect((cur) => (cur ? { ...cur, areaKm2: Math.max(cur.areaKm2, (count * cellM2) / 1e6) } : cur));
+        });
+      }
+      haptic.light();
+      return;
+    }
+
+    setInspect(null);
   };
 
   const undo = () => {
@@ -382,12 +564,15 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
         });
       });
     }
+    if (inspect) {
+      out.push({ id: 'inspect', x: inspect.x, y: inspect.y, color: inspect.color, ring: '#FFFFFF', r: 8 });
+    }
     if (here) {
       const m = project(here.latitude, here.longitude);
       out.push({ id: 'here', x: m.x, y: m.y, color: '#3B82F6', r: 7, halo: true });
     }
     return out;
-  }, [followXY, drawing, waypoints, here]);
+  }, [followXY, drawing, waypoints, here, inspect]);
 
   const stats = territory.stats;
   const ctx: MapContext = {
@@ -396,6 +581,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
     clearFollow: () => setFollow(null),
   };
 
+  const leaderCellM2 = cellAreaM2(view ? view.cy : here ? project(here.latitude, here.longitude).y : 0);
   const maxSheet = Math.max(240, size.h - tabSpace - topInset - 24);
   const zoomedOut = mode === 'everyone' && ONLINE_CONFIGURED && !!view && view.zoom < 14;
 
@@ -415,10 +601,12 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
         hideControls
         hideTerritory={drawing}
         bottomInset={tabSpace + panelHeight + 6}
-        onTap={drawing ? onTap : undefined}
+        onTap={onTap}
+        myColor={player ? player.color : undefined}
         lines={lines}
         dots={dots}
         others={mode === 'everyone' ? others : undefined}
+        onlineRoutes={mode === 'everyone' ? onlineRoutes : undefined}
         myId={player ? player.id : null}
       />
 
@@ -460,6 +648,60 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
           <RoundButton label="🏆" a11y="Leaderboard" onPress={openLeaders} />
         ) : null}
       </View>
+
+      {routeNote && mode === 'everyone' && !inspect ? (
+        <Pressable onPress={() => setRouteNote('')} style={[styles.inspect, { top: topInset + 56 }]} accessibilityRole="button">
+          <View style={styles.inspectBody}>
+            <Text style={styles.inspectName}>Routes</Text>
+            <Text style={styles.inspectSub}>{routeNote}</Text>
+          </View>
+          <Text style={styles.inspectClose}>✕</Text>
+        </Pressable>
+      ) : null}
+
+      {inspect && !drawing ? (
+        <View style={[styles.inspect, { top: topInset + 56 }]} pointerEvents="box-none">
+          <View style={[styles.inspectDot, { backgroundColor: inspect.color }]} />
+          <View style={styles.inspectBody}>
+            <Text style={styles.inspectName} numberOfLines={1}>
+              {inspect.mine ? `${inspect.name} (you)` : inspect.name}
+            </Text>
+            {inspect.run ? (
+              <>
+                <Text style={styles.inspectKm}>
+                  {inspect.run.km.toFixed(2)} km
+                  <Text style={styles.inspectSub}> {inspect.run.type.toLowerCase()}</Text>
+                </Text>
+                <Text style={styles.inspectSub}>
+                  {inspect.run.durationSec > 0 ? `${fmtDur(inspect.run.durationSec)} · ` : ''}
+                  {inspect.run.durationSec > 0 && inspect.run.km > 0.05
+                    ? `${fmtDur(inspect.run.durationSec / inspect.run.km)} /km · `
+                    : ''}
+                  {inspect.run.areaKm2 > 0 ? `${fmtArea(inspect.run.areaKm2)} km² · ` : ''}{ago(inspect.run.startedAt)}
+                </Text>
+                <Text style={styles.inspectSub}>
+                  {inspect.areaKm2 > 0 ? `Total territory ${fmtArea(inspect.areaKm2)} km²` : ''}
+                  {inspect.runKm != null && inspect.runKm > 0 ? ` · ${inspect.runKm.toFixed(1)} km all runs` : ''}
+                </Text>
+              </>
+            ) : (
+              <>
+                <Text style={styles.inspectKm}>
+                  {fmtArea(inspect.areaKm2)} km²
+                  <Text style={styles.inspectSub}> territory</Text>
+                </Text>
+                <Text style={styles.inspectSub}>
+                  {inspect.runKm != null && inspect.runKm > 0 ? `${inspect.runKm.toFixed(1)} km run · ` : ''}
+                  last claimed {ago(inspect.claimedAt)}
+                </Text>
+              </>
+            )}
+          </View>
+          <Pressable onPress={() => setInspect(null)} hitSlop={10} accessibilityRole="button" accessibilityLabel="Close">
+            <Text style={styles.inspectClose}>✕</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {zoomedOut ? (
         <View style={[styles.notice, { top: topInset + 56 }]} pointerEvents="none">
@@ -561,8 +803,8 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
       ) : sheet === 'join' ? (
         <Sheet title="Join the map" bottom={tabSpace} maxHeight={maxSheet} onClose={() => { setSheet(null); setMode('solo'); }}>
           <Text style={styles.muted}>
-            Pick a name and colour. Other players see your hexagons in this colour, and you can take
-            theirs by running through them.
+            Pick a name and colour. Other players see your territory in this colour, and you can take
+            theirs by running through it.
           </Text>
           <TextInput
             value={joinName}
@@ -610,7 +852,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
                   {l.name}
                   {player && l.ownerId === player.id ? ' (you)' : ''}
                 </Text>
-                <Text style={styles.routeMeta}>{l.cells} hexagons</Text>
+                <Text style={styles.routeMeta}>{fmtArea((l.cells * leaderCellM2) / 1e6)} km²</Text>
               </View>
             ))
           )}
@@ -672,6 +914,17 @@ const styles = themedStyles(() => ({
   noticeText: { color: '#FFFFFF', fontSize: 12.5, fontWeight: '700' },
 
   panel: { position: 'absolute', left: 12, right: 12, zIndex: 10 },
+
+  inspect: {
+    position: 'absolute', left: 14, right: 78, zIndex: 20, flexDirection: 'row', alignItems: 'center', gap: 12,
+    padding: 12, borderRadius: 18, backgroundColor: 'rgba(12,14,20,0.94)', borderWidth: 1, borderColor: glass.edge,
+  },
+  inspectDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#FFFFFF' },
+  inspectBody: { flex: 1 },
+  inspectName: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },
+  inspectKm: { color: '#FFFFFF', fontSize: 20, fontWeight: '900', marginTop: 2 },
+  inspectSub: { color: '#9CA3AF', fontSize: 11.5, fontWeight: '600' },
+  inspectClose: { color: '#9CA3AF', fontSize: 16, fontWeight: '800', paddingHorizontal: 4 },
 
   drawBar: {
     position: 'absolute', left: 12, right: 12, zIndex: 30, padding: 16, borderRadius: 24,

@@ -12,6 +12,8 @@ import { GlassCard, GlassButton } from '../components/ui/Glass';
 import { CardioMap } from '../components/cardio/CardioMap';
 import { Sheet } from '../components/cardio/Sheet';
 import { ClaimResult, claimRunOnline } from '../lib/online';
+import { countsSteps, loadHeightCm, readSessionSteps } from '../lib/runSteps';
+import { buildTerritory } from '../lib/territory';
 import { haptic } from '../lib/haptics';
 import { allowSleep, keepAwake } from '../lib/awake';
 import { KEYS } from '../lib/keys';
@@ -29,6 +31,18 @@ const ACTIVITIES: { type: CardioType; emoji: string; detail: string }[] = [
   { type: 'Hiking', emoji: '🥾', detail: 'Trails & climbs' },
 ];
 const MUTED = '#858B99';
+
+const stepsText = (n: number) => Math.max(0, Math.round(n)).toLocaleString();
+const areaText = (km2: number) => `${km2 >= 10 ? km2.toFixed(1) : km2 >= 0.1 ? km2.toFixed(2) : km2.toFixed(3)} km²`;
+
+/** Territory a finished run covers, worked out from its GPS points (works offline too). */
+function runTerritoryOf(run: CardioSession): { areaKm2: number; loops: number } | null {
+  if (run.points.length < 5) return null;
+  try {
+    const t = buildTerritory([{ id: run.id, type: run.type, startedAt: run.startedAt, distanceM: run.distanceM, points: run.points.map(p => ({ ...p })) }], run.startedAt);
+    return t.stats.cells > 0 ? { areaKm2: t.stats.areaKm2, loops: t.stats.loops } : null;
+  } catch { return null; }
+}
 
 const ROUTE_W = 300;
 const ROUTE_H = 170;
@@ -91,6 +105,21 @@ function shareTimeText(seconds: number) {
   return h > 0 ? `${h}h ${m}m ${sec}s` : `${m}m ${sec}s`;
 }
 
+type ShareStat = { label: string; value: string; sub?: string };
+
+/** The small stats under Distance / Pace / Time on the share card, two per row. */
+function shareStats(run: CardioSession, territory: { areaKm2: number } | null, taken: number): ShareStat[][] {
+  const secs = elapsedSeconds(run, run.endedAt);
+  const items: ShareStat[] = [];
+  if (countsSteps(run.type)) items.push({ label: 'Steps', value: stepsText(run.steps ?? 0) });
+  items.push({ label: 'Calories', value: `${run.calories || 0} kcal` });
+  items.push({ label: 'Avg speed', value: shareSpeedText(run.distanceM, secs) });
+  if (territory) items.push({ label: 'Territory', value: areaText(territory.areaKm2), sub: taken > 0 ? `${areaText(taken)} taken` : undefined });
+  const rows: ShareStat[][] = [];
+  for (let i = 0; i < items.length; i += 2) rows.push(items.slice(i, i + 2));
+  return rows;
+}
+
 function CardioScreen() {
   const insets = useSafeAreaInsets();
   const [session, setSession] = useState<CardioSession | null>(null);
@@ -102,6 +131,10 @@ function CardioScreen() {
   const [weightKg, setWeightKg] = useState(57);
   const [sheet, setSheet] = useState<'activity' | null>(null);
   const [claimInfo, setClaimInfo] = useState<ClaimResult | null>(null);
+  const [runTerritory, setRunTerritory] = useState<{ areaKm2: number; loops: number } | null>(null);
+  const [heightCm, setHeightCm] = useState(170);
+  const [liveSteps, setLiveSteps] = useState(0);
+  const sessionRef = useRef<CardioSession | null>(null);
   const { height: screenH } = useWindowDimensions();
   // ViewShot can't be used as a type in the installed version, so keep the ref loose.
   const shareRef = useRef<any>(null);
@@ -112,6 +145,7 @@ function CardioScreen() {
   }, []);
   useEffect(() => {
     refresh();
+    loadHeightCm().then(setHeightCm).catch(() => undefined);
     AsyncStorage.getItem('@fittrack_ai_profile_v1').then(raw => {
       if (!raw) return;
       const profile = JSON.parse(raw);
@@ -121,7 +155,22 @@ function CardioScreen() {
     const sync = setInterval(refresh, 4000);
     return () => { clearInterval(sync); };
   }, [refresh]);
+  sessionRef.current = session;
   const hasSession = !!session;
+  // Steps while moving: from the phone / watch when it can be read, else worked out from distance.
+  useEffect(() => {
+    if (!hasSession) { setLiveSteps(0); return; }
+    let alive = true;
+    const update = async () => {
+      const cur = sessionRef.current;
+      if (!cur) return;
+      const n = await readSessionSteps(cur, Date.now(), heightCm).catch(() => 0);
+      if (alive) setLiveSteps(n);
+    };
+    void update();
+    const id = setInterval(update, 4000);
+    return () => { alive = false; clearInterval(id); };
+  }, [hasSession, heightCm]);
   // Keep the screen on during a recording (can be switched off in Profile).
   useEffect(() => {
     if (!hasSession) return;
@@ -156,7 +205,7 @@ function CardioScreen() {
       if (Platform.OS !== 'web' && selected !== 'Treadmill' && selected !== 'Indoor cycling') await requestCardioPermissions();
       const fresh: CardioSession = {
         id: `${Date.now()}`, type: selected, startedAt: Date.now(), elapsedBeforePause: 0,
-        isPaused: false, distanceM: 0, points: [], calories: 0,
+        isPaused: false, distanceM: 0, points: [], calories: 0, stepsFrom: Date.now(), steps: 0,
       };
       await saveActiveSession(fresh);
       setSession(fresh);
@@ -194,9 +243,11 @@ function CardioScreen() {
       try {
         // Stopping GPS must never block saving the workout.
         if (Platform.OS !== 'web') await stopLocationRecording().catch(() => undefined);
-        const ended: CardioSession = { ...latest, endedAt: Date.now(), elapsedBeforePause: seconds * 1000, isPaused: true, calories: estimateCalories(session.type, seconds, weightKg, session.distanceM) };
+        const endedAt = Date.now();
+        const steps = await readSessionSteps(latest, endedAt, heightCm).catch(() => 0);
+        const ended: CardioSession = { ...latest, endedAt, elapsedBeforePause: seconds * 1000, isPaused: true, calories: estimateCalories(session.type, seconds, weightKg, session.distanceM), steps };
         await saveCompletedSession(ended); await saveActiveSession(null);
-        setSession(null); setClaimInfo(null); setSummary(ended); await refresh();
+        setSession(null); setClaimInfo(null); setRunTerritory(runTerritoryOf(ended)); setSummary(ended); await refresh();
         // Put this run's ground on the shared map. A network problem must never lose the workout.
         haptic.success();
         claimRunOnline(ended).then((r) => { if (r && r.taken > 0) haptic.success(); setClaimInfo(r); }).catch(() => undefined);
@@ -251,22 +302,18 @@ function CardioScreen() {
                 <Text style={styles.shareValue}>{sharePaceText(summary.distanceM, elapsedSeconds(summary, summary.endedAt))}</Text>
                 <Text style={[styles.shareLabel, styles.shareGap]}>Time</Text>
                 <Text style={styles.shareValue}>{shareTimeText(elapsedSeconds(summary, summary.endedAt))}</Text>
-                <View style={styles.shareRow}>
-                  <View style={styles.shareCol}>
-                    <Text style={styles.shareLabel}>Calories</Text>
-                    <Text style={styles.shareValueSmall}>{summary.calories || 0} kcal</Text>
+                {shareStats(summary, runTerritory, claimInfo ? claimInfo.takenKm2 : 0).map((pair, i) => (
+                  <View key={i} style={styles.shareRow}>
+                    {pair.map(c => (
+                      <View key={c.label} style={styles.shareCol}>
+                        <Text style={styles.shareLabel}>{c.label}</Text>
+                        <Text style={styles.shareValueSmall}>{c.value}</Text>
+                        {c.sub ? <Text style={styles.shareSub}>{c.sub}</Text> : null}
+                      </View>
+                    ))}
                   </View>
-                  <View style={styles.shareCol}>
-                    <Text style={styles.shareLabel}>Avg speed</Text>
-                    <Text style={styles.shareValueSmall}>{shareSpeedText(summary.distanceM, elapsedSeconds(summary, summary.endedAt))}</Text>
-                  </View>
-                </View>
+                ))}
                 <View style={styles.shareRoute}><Svg width="100%" height="100%" viewBox={`0 0 ${ROUTE_W} ${ROUTE_H}`} preserveAspectRatio="xMidYMid meet"><Polyline points={summary.points.length > 1 ? routePolyline(summary.points) : sampleRoute(summary.id)} fill="none" stroke={palette.accent} strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" /></Svg></View>
-                {claimInfo && claimInfo.total > 0 ? (
-                  <Text style={styles.shareTerritory}>
-                    ⬡ {claimInfo.total} hexagon{claimInfo.total === 1 ? '' : 's'} claimed{claimInfo.taken > 0 ? ` · ${claimInfo.taken} taken` : ''}
-                  </Text>
-                ) : null}
                 <Text style={styles.shareDate}>{new Date(summary.startedAt).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })}</Text>
                 <Text style={styles.shareBrand}>FITTRACK AI</Text>
               </View>
@@ -274,17 +321,18 @@ function CardioScreen() {
           </View>
           <GlassCard style={styles.summaryCard}>
             <Text style={styles.sectionTitle}>Workout complete</Text>
-            <View style={styles.metricsGrid}>{renderMetric('DISTANCE', formatDistance(summary.distanceM))}{renderMetric('DURATION', formatDuration(elapsedSeconds(summary, summary.endedAt))) }{renderMetric('AVG PACE', formatPace(summary.distanceM, elapsedSeconds(summary, summary.endedAt)))}{renderMetric('CALORIES', `${summary.calories} kcal`, 'Estimated')}</View>
+            <View style={styles.metricsGrid}>{renderMetric('DISTANCE', formatDistance(summary.distanceM))}{renderMetric('DURATION', formatDuration(elapsedSeconds(summary, summary.endedAt))) }{renderMetric('AVG PACE', formatPace(summary.distanceM, elapsedSeconds(summary, summary.endedAt)))}{renderMetric('CALORIES', `${summary.calories} kcal`, 'Estimated')}{countsSteps(summary.type) ? renderMetric('STEPS', stepsText(summary.steps ?? 0)) : null}{runTerritory ? renderMetric('TERRITORY', areaText(runTerritory.areaKm2)) : null}</View>
             <GlassButton title="Share workout card" onPress={shareWorkout} style={styles.primaryButton} />
             <GlassButton title="Back to cardio" variant="clear" onPress={() => setSummary(null)} style={styles.secondaryButton} />
           </GlassCard>
         </>
-        {claimInfo && claimInfo.total > 0 ? (
+        {runTerritory ? (
           <GlassCard style={styles.summaryCard}>
             <Text style={styles.sectionTitle}>Territory</Text>
             <Text style={styles.heroText}>
-              {claimInfo.total} hexagon{claimInfo.total === 1 ? '' : 's'} on the shared map
-              {claimInfo.taken > 0 ? `, ${claimInfo.taken} taken from other players.` : '.'}
+              {areaText(runTerritory.areaKm2)} covered by this {summary.type.toLowerCase()}
+              {runTerritory.loops > 0 ? ` · ${runTerritory.loops} loop${runTerritory.loops === 1 ? '' : 's'} closed` : ''}
+              {claimInfo && claimInfo.takenKm2 > 0 ? `. ${areaText(claimInfo.takenKm2)} taken from other players.` : '.'}
             </Text>
           </GlassCard>
         ) : null}
@@ -300,7 +348,7 @@ function CardioScreen() {
         return <Pressable key={item.type} onPress={() => { setSelected(item.type); setSheet(null); }} style={[styles.activity, active && styles.activityActive]}><Text style={styles.activityEmoji}>{item.emoji}</Text><Text style={[styles.activityName, active && { color: palette.accent }]}>{item.type}</Text><Text style={styles.activityDetail}>{item.detail}</Text>{active ? <View style={styles.selectedMark}><Text style={{ color: '#0B0D12', fontWeight: '900' }}>✓</Text></View> : null}</Pressable>;
       })}</View>
       <Text style={styles.permissionNote}>Outdoor activities use GPS. Allow precise location and background location when prompted.</Text>
-      {history.length > 0 ? <View style={styles.historySection}><Text style={styles.sectionTitle}>Recent cardio</Text>{history.slice(0, 5).map(item => <View key={item.id} style={styles.historyItem}><View style={styles.historyRow}><View><Text style={styles.historyName}>{item.type}</Text><Text style={styles.historyDate}>{new Date(item.startedAt).toLocaleDateString()}</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={styles.historyDistance}>{formatDistance(item.distanceM)}</Text><Text style={styles.historyDate}>{item.calories} kcal · {formatDuration(elapsedSeconds(item, item.endedAt))}</Text></View></View></View>)}</View> : null}
+      {history.length > 0 ? <View style={styles.historySection}><Text style={styles.sectionTitle}>Recent cardio</Text>{history.slice(0, 5).map(item => <View key={item.id} style={styles.historyItem}><View style={styles.historyRow}><View><Text style={styles.historyName}>{item.type}</Text><Text style={styles.historyDate}>{new Date(item.startedAt).toLocaleDateString()}</Text></View><View style={{ alignItems: 'flex-end' }}><Text style={styles.historyDistance}>{formatDistance(item.distanceM)}</Text><Text style={styles.historyDate}>{countsSteps(item.type) && item.steps ? `${stepsText(item.steps)} steps · ` : ''}{item.calories} kcal · {formatDuration(elapsedSeconds(item, item.endedAt))}</Text></View></View></View>)}</View> : null}
     </>
   );
 
@@ -317,7 +365,7 @@ function CardioScreen() {
           <GlassCard style={styles.activeCard} intensity={60}>
             <View style={styles.activeTop}><Text style={styles.activeType}>{ACTIVITIES.find(a => a.type === session.type)?.emoji} {session.type}</Text><View style={[styles.recordingBadge, session.isPaused && styles.pausedBadge]}><View style={[styles.dot, session.isPaused && { backgroundColor: '#FBBF24' }]} /><Text style={styles.liveText}>{session.isPaused ? 'PAUSED' : 'RECORDING'}</Text></View></View>
             <Text style={styles.timerSmall}>{formatDuration(seconds)}</Text><Text style={styles.timerLabel}>ELAPSED TIME</Text>
-            <View style={styles.miniRow}>{renderMini('KM', (session.distanceM / 1000).toFixed(2))}{renderMini('PACE / KM', pace)}{renderMini('SPEED', `${avgSpeed.toFixed(1)} km/h`)}{renderMini('KCAL', `${calories}`)}</View>
+            <View style={styles.miniRow}>{renderMini('KM', (session.distanceM / 1000).toFixed(2))}{renderMini('PACE / KM', pace)}{countsSteps(session.type) ? renderMini('STEPS', stepsText(liveSteps)) : renderMini('SPEED', `${avgSpeed.toFixed(1)} km/h`)}{renderMini('KCAL', `${calories}`)}</View>
             <Text style={styles.gpsNote}>{Platform.OS === 'web' ? 'Web preview: GPS recording is unavailable.' : `${session.points.length} GPS points recorded · Keep location permission enabled for background tracking.`}</Text>
             <View style={styles.actions}>
               {session.isPaused ? <GlassButton title="Resume" onPress={resume} style={styles.actionButton} disabled={busy} /> : <GlassButton title="Pause" onPress={pause} variant="clear" style={styles.actionButton} />}
@@ -379,12 +427,12 @@ const styles = themedStyles(() => ({
   timerSmall: { color: '#FFF', fontSize: 40, fontWeight: '900', letterSpacing: -1, textAlign: 'center', marginTop: 10 },
   miniRow: { flexDirection: 'row', marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: 'rgba(255,255,255,0.09)' },
   mini: { flex: 1, alignItems: 'center' },
-  miniValue: { color: '#FFF', fontSize: 17, fontWeight: '900' },
+  miniValue: { color: '#FFF', fontSize: 16, fontWeight: '900' },
   finishInline: { backgroundColor: 'rgba(248,113,113,0.14)' },
-  shareRow: { flexDirection: 'row', alignSelf: 'stretch', marginTop: 22, justifyContent: 'space-around' },
+  shareRow: { flexDirection: 'row', alignSelf: 'stretch', marginTop: 18, justifyContent: 'space-around' },
   shareCol: { alignItems: 'center' },
   shareValueSmall: { color: '#FFF', fontSize: 22, fontWeight: '800', marginTop: 3, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
-  shareTerritory: { color: '#FFF', fontSize: 15, fontWeight: '800', marginTop: 20, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
+  shareSub: { color: '#FFF', fontSize: 12, fontWeight: '700', marginTop: 2, opacity: 0.9, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
   shareDate: { color: '#FFF', fontSize: 13, fontWeight: '600', marginTop: 16, opacity: 0.9, textShadowColor: 'rgba(0,0,0,0.35)', textShadowRadius: 6 },
 }));
 

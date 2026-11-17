@@ -13,6 +13,10 @@ export type CardioSession = {
   id: string; type: CardioType; startedAt: number; endedAt?: number;
   elapsedBeforePause: number; pausedAt?: number; isPaused: boolean;
   distanceM: number; points: CardioPoint[]; calories: number;
+  /** When step counting starts (the first start, not the latest resume). */
+  stepsFrom?: number;
+  /** Steps for this session (measured or estimated). */
+  steps?: number;
 };
 
 const now = () => Date.now();

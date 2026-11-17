@@ -103,6 +103,10 @@ export type RunResult = {
   bounds: Bounds | null;
   /** Down-sampled path for drawing. */
   path: XY[];
+  /** Closed loops of this run (filled areas). */
+  loopPolys: XY[][];
+  /** Moving time, from the GPS timestamps. */
+  durationSec: number;
 };
 
 export type TerritoryStats = {
@@ -561,6 +565,8 @@ export function buildTerritory(routes: RouteInput[], now: number = Date.now()): 
       loopCells,
       bounds: runBounds,
       path,
+      loopPolys: loops.map((l) => l.polygon),
+      durationSec: clean.length > 1 ? Math.max(0, Math.round((clean[clean.length - 1].timestamp - clean[0].timestamp) / 1000)) : 0,
     });
   });
 
@@ -751,12 +757,13 @@ export type CellPaths = {
 
 const fmt = (n: number) => n.toFixed(1);
 
+/**
+ * A round blob for one cell. Every blob in a path is drawn the same way round,
+ * so neighbouring blobs fill as ONE merged shape (no seams, no double shading).
+ */
 function hexPath(sx: number, sy: number, radiusPx: number): string {
-  let d = '';
-  HEX_CORNERS.forEach((o, i) => {
-    d += `${i === 0 ? 'M' : 'L'}${fmt(sx + o.x * radiusPx)} ${fmt(sy - o.y * radiusPx)}`;
-  });
-  return `${d}Z`;
+  const r = radiusPx * 1.06;
+  return `M${fmt(sx - r)} ${fmt(sy)}a${fmt(r)} ${fmt(r)} 0 1 0 ${fmt(2 * r)} 0a${fmt(r)} ${fmt(r)} 0 1 0 ${fmt(-2 * r)} 0Z`;
 }
 
 /** SVG path data for the cells on screen, grouped by freshness and by path/loop. */
@@ -896,4 +903,140 @@ export function cellRangeInView(
     r0: Math.floor(Math.min(...rs)) - 1,
     r1: Math.ceil(Math.max(...rs)) + 1,
   };
+}
+
+
+/** Distance (Mercator metres) from a point to a polyline. */
+export function distanceToPath(x: number, y: number, path: XY[]): number {
+  let best = Infinity;
+  for (let i = 1; i < path.length; i += 1) {
+    const a = path[i - 1];
+    const b = path[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len2 = dx * dx + dy * dy;
+    const t = len2 === 0 ? 0 : Math.max(0, Math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / len2));
+    best = Math.min(best, Math.hypot(x - (a.x + t * dx), y - (a.y + t * dy)));
+  }
+  return best;
+}
+
+/** The run (newest first) whose filled loop contains the point, or whose route passes close to it. */
+export function runAt<T extends { path: XY[]; loopPolys: XY[][] }>(runs: T[], x: number, y: number, toleranceM: number): T | null {
+  for (let i = runs.length - 1; i >= 0; i -= 1) {
+    if (runs[i].loopPolys.some((poly) => pointInPolygon(x, y, poly))) return runs[i];
+  }
+  let best: T | null = null;
+  let bestD = toleranceM;
+  for (let i = 0; i < runs.length; i += 1) {
+    const d = distanceToPath(x, y, runs[i].path);
+    if (d <= bestD) {
+      best = runs[i];
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** SVG path data for the filled loops of runs on screen. */
+export function loopFillPath(runs: { loopPolys: XY[][] }[], v: View, w: number, h: number): string {
+  let d = '';
+  runs.forEach((run) => {
+    run.loopPolys.forEach((poly) => {
+      poly.forEach((p, i) => {
+        const [sx, sy] = toScreen(v, w, h, p.x, p.y);
+        d += `${i === 0 ? 'M' : 'L'}${fmt(sx)} ${fmt(sy)}`;
+      });
+      d += 'Z';
+    });
+  });
+  return d;
+}
+
+/** Route lines of runs on screen, grouped by how fresh the run is. */
+export function routesByFreshness(runs: RunResult[], v: View, w: number, h: number, now: number): Record<Freshness, string> {
+  const out: Record<Freshness, string> = { fresh: '', fading: '', stale: '' };
+  runs.forEach((run) => {
+    if (run.path.length < 2) return;
+    if (run.bounds) {
+      const [x0, y1] = toScreen(v, w, h, run.bounds.minX, run.bounds.minY);
+      const [x1, y0] = toScreen(v, w, h, run.bounds.maxX, run.bounds.maxY);
+      if (x1 < 0 || x0 > w || y1 < 0 || y0 > h) return;
+    }
+    const f = freshnessOf(run.startedAt, now);
+    run.path.forEach((p, i) => {
+      const [sx, sy] = toScreen(v, w, h, p.x, p.y);
+      out[f] += `${i === 0 ? 'M' : 'L'}${fmt(sx)} ${fmt(sy)}`;
+    });
+  });
+  return out;
+}
+
+
+/**
+ * One smooth outline around a group of cells (holes included). Shared edges
+ * cancel out, the remaining edge is chained into loops and rounded off, so a
+ * patch of cells reads as a single territory shape instead of separate tiles.
+ */
+export function territoryOutline(cells: Cell[], v: View, w: number, h: number): string {
+  const key = (p: XY) => `${Math.round(p.x * 10)},${Math.round(p.y * 10)}`;
+  const edges = new Map<string, { a: XY; b: XY; ka: string; kb: string }>();
+
+  cells.forEach((c) => {
+    const corners = cellCorners(c);
+    for (let i = 0; i < 6; i += 1) {
+      const a = corners[i];
+      const b = corners[(i + 1) % 6];
+      const ka = key(a);
+      const kb = key(b);
+      const reverse = `${kb}>${ka}`;
+      if (edges.has(reverse)) edges.delete(reverse);
+      else edges.set(`${ka}>${kb}`, { a, b, ka, kb });
+    }
+  });
+
+  const byStart = new Map<string, string[]>();
+  edges.forEach((e, id) => {
+    const list = byStart.get(e.ka);
+    if (list) list.push(id);
+    else byStart.set(e.ka, [id]);
+  });
+
+  const used = new Set<string>();
+  let d = '';
+
+  edges.forEach((first, firstId) => {
+    if (used.has(firstId)) return;
+    const loop: XY[] = [];
+    let id: string | undefined = firstId;
+    let edge = first;
+    while (id && !used.has(id)) {
+      used.add(id);
+      loop.push(edge.a);
+      const next: string | undefined = (byStart.get(edge.kb) ?? []).find((n) => !used.has(n));
+      if (!next) break;
+      id = next;
+      edge = edges.get(next) as typeof first;
+    }
+    if (loop.length < 3) return;
+
+    // Screen points, then two rounds of corner cutting for a soft outline.
+    let pts = loop.map((p) => toScreen(v, w, h, p.x, p.y));
+    for (let round = 0; round < 2; round += 1) {
+      const next: [number, number][] = [];
+      for (let i = 0; i < pts.length; i += 1) {
+        const p = pts[i];
+        const q = pts[(i + 1) % pts.length];
+        next.push([0.75 * p[0] + 0.25 * q[0], 0.75 * p[1] + 0.25 * q[1]]);
+        next.push([0.25 * p[0] + 0.75 * q[0], 0.25 * p[1] + 0.75 * q[1]]);
+      }
+      pts = next;
+    }
+    pts.forEach((p, i) => {
+      d += `${i === 0 ? 'M' : 'L'}${fmt(p[0])} ${fmt(p[1])}`;
+    });
+    d += 'Z';
+  });
+
+  return d;
 }

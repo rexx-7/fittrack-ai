@@ -8,19 +8,19 @@ import {
   View,
 } from 'react-native';
 import { Pressable } from './Haptic';
-import Svg, { Circle, Path } from 'react-native-svg';
+import Svg, { Circle, G, Path } from 'react-native-svg';
 
 import { glass } from '../../constants/glassTheme';
-import { OnlineCell, freshnessOpacity } from '../../lib/online';
+import { OnlineCell, OnlineRoute, freshnessOpacity } from '../../lib/online';
 import { palette, themedStyles } from '../../constants/themes';
 import {
   Bounds,
   HEX_SIZE,
   Territory,
+  Cell,
   View as MapView,
   cellPaths,
   clampZoom,
-  hexAt,
   pxPerMetre,
   fitView,
   gridPath,
@@ -33,6 +33,12 @@ import {
   unproject,
   visibleTiles,
   zoomAround,
+  Freshness,
+  freshnessOf,
+  loopFillPath,
+  parseCellKey,
+  routesByFreshness,
+  territoryOutline,
 } from '../../lib/territory';
 
 type Props = {
@@ -61,6 +67,8 @@ type Props = {
   dots?: MapDot[];
   /** Other players' (and your online) cells. */
   others?: OnlineCell[];
+  /** Routes other players (and you, from another device) ran, drawn as glowing outlines. */
+  onlineRoutes?: OnlineRoute[];
   /** Your online id: your own cells are skipped here because they're drawn from your runs. */
   myId?: string | null;
   /** Hide the + / − / fit buttons (the screen supplies its own). */
@@ -69,8 +77,10 @@ type Props = {
   bottomInset?: number;
   /** Square corners and no border, for full-screen use. */
   bare?: boolean;
-  /** Hide your own hexagons (e.g. while drawing a route). */
+  /** Hide your own territory (e.g. while drawing a route). */
   hideTerritory?: boolean;
+  /** Colour of your own territory (your player colour). Defaults to the theme accent. */
+  myColor?: string;
 };
 
 export type MapLine = {
@@ -101,7 +111,7 @@ function pinchDistance(e: GestureResponderEvent): number | null {
 }
 
 /**
- * Your territory drawn as hexagons. Drag to pan, pinch (or use the buttons) to
+ * Your territory drawn as merged coloured areas. Drag to pan, pinch (or use the buttons) to
  * zoom. Cells are merged into a few SVG paths, so it stays smooth with
  * thousands of cells.
  */
@@ -121,11 +131,13 @@ export function TerritoryMap({
   lines,
   dots,
   others,
+  onlineRoutes,
   myId,
   hideControls = false,
   bottomInset = 10,
   bare = false,
   hideTerritory = false,
+  myColor,
 }: Props) {
   const [width, setWidth] = useState(0);
   const [measuredH, setMeasuredH] = useState(0);
@@ -274,7 +286,7 @@ export function TerritoryMap({
 
     // Cells another player holds now: don't draw them as yours any more.
     const lost = new Set<string>();
-    const othersByStyle = new Map<string, string>();
+    const othersByStyle = new Map<string, Cell[]>();
     if (others && others.length > 0) {
       const radiusPx = HEX_SIZE * pxPerMetre(view.zoom);
       const margin = radiusPx * 1.2;
@@ -286,7 +298,9 @@ export function TerritoryMap({
         const [sx, sy] = toScreen(view, width, height, cell.x, cell.y);
         if (sx < -margin || sx > width + margin || sy < -margin || sy > height + margin) return;
         const style = `${cell.color}|${freshnessOpacity(cell.claimedAt, now)}`;
-        othersByStyle.set(style, (othersByStyle.get(style) ?? '') + hexAt(sx, sy, radiusPx));
+        const list = othersByStyle.get(style);
+        if (list) list.push(parseCellKey(cell.key));
+        else othersByStyle.set(style, [parseCellKey(cell.key)]);
       });
     }
 
@@ -309,11 +323,32 @@ export function TerritoryMap({
 
     return {
       lost,
-      othersByStyle: Array.from(othersByStyle.entries()),
+      othersByStyle: Array.from(othersByStyle.entries()).map(([style, list]) => [style, territoryOutline(list, view, width, height)] as [string, string]),
       linePaths,
       dotPoints,
       cells: cellPaths(territory, view, width, height, now, lost),
       routes: routesPath(territory.runs, view, width, height),
+      online: (() => {
+        const localIds = new Set(territory.runs.map((r) => r.id));
+        const groups = new Map<string, { color: string; loops: string; lines: string }>();
+        (onlineRoutes ?? []).forEach((r) => {
+          if (localIds.has(r.id) || r.path.length < 2) return;
+          const f = freshnessOf(r.startedAt, now);
+          const color = f === 'stale' ? '#94A3B8' : r.color;
+          const k = `${color}|${f}`;
+          const g = groups.get(k) ?? { color, loops: '', lines: '' };
+          g.loops += loopFillPath([r], view, width, height);
+          r.path.forEach((p, i) => {
+            const [sx, sy] = toScreen(view, width, height, p.x, p.y);
+            g.lines += `${i === 0 ? 'M' : 'L'}${sx.toFixed(1)} ${sy.toFixed(1)}`;
+          });
+          groups.set(k, g);
+        });
+        return Array.from(groups.entries()).map(([k, g]) => ({ k, f: k.split('|')[1] as Freshness, ...g }));
+      })(),
+      routeOwners: new Set((onlineRoutes ?? []).map((r) => r.ownerId)),
+      loopFill: loopFillPath(territory.runs, view, width, height),
+      routeLines: routesByFreshness(territory.runs, view, width, height, now),
       grid: tileTemplate ? '' : gridPath(view, width, height, latitude),
       selected: selectedRun ? outlinePath(selectedRun.cells, view, width, height) : '',
       selectedStart:
@@ -334,7 +369,7 @@ export function TerritoryMap({
       tiles: tileTemplate ? visibleTiles(view, width, height) : [],
       bar: scaleBar(view, latitude),
     };
-  }, [territory, view, width, height, now, selectedRunId, tileTemplate, latitude, others, myId, lines, dots]);
+  }, [territory, view, width, height, now, selectedRunId, tileTemplate, latitude, others, myId, lines, dots, onlineRoutes]);
 
   const zoomBy = (delta: number) => {
     if (view && width > 0) onViewChange(zoomAround(view, delta, width, height));
@@ -350,6 +385,7 @@ export function TerritoryMap({
   };
 
   const accent = palette.accent;
+  const own = myColor ?? accent;
 
   return (
     <View
@@ -388,64 +424,58 @@ export function TerritoryMap({
 
           {layers.othersByStyle.map(([style, d]) => {
             const [color, opacity] = style.split('|');
+            const k = Number(opacity) / 0.5;
+            const hasRoutes = layers.online.some((g) => g.color === color);
+            if (hasRoutes) return <Path key={style} d={d} fill={color} fillOpacity={Number(opacity) * 0.35} />;
             return (
-              <Path
-                key={style}
-                d={d}
-                fill={color}
-                fillOpacity={Number(opacity)}
-                stroke={color}
-                strokeOpacity={0.7}
-                strokeWidth={0.8}
-              />
+              <G key={style}>
+                <Path d={d} fill={color} fillOpacity={Number(opacity) * 0.8} />
+                <Path d={d} stroke={color} strokeOpacity={0.14 * k} strokeWidth={12} fill="none" strokeLinejoin="round" />
+                <Path d={d} stroke={color} strokeOpacity={0.3 * k} strokeWidth={6} fill="none" strokeLinejoin="round" />
+                <Path d={d} stroke={color} strokeOpacity={Math.min(1, 0.9 * k + 0.1)} strokeWidth={2.2} fill="none" strokeLinejoin="round" />
+              </G>
             );
           })}
 
-          {hideTerritory ? null : layers.cells.staleLoop ? (
-            <Path d={layers.cells.staleLoop} fill="#94A3B8" fillOpacity={0.1} />
-          ) : null}
-          {!hideTerritory && layers.cells.stalePath ? (
-            <Path d={layers.cells.stalePath} fill="#94A3B8" fillOpacity={0.22} />
-          ) : null}
-          {!hideTerritory && layers.cells.fadingLoop ? (
-            <Path d={layers.cells.fadingLoop} fill={accent} fillOpacity={0.16} />
-          ) : null}
-          {!hideTerritory && layers.cells.fadingPath ? (
-            <Path d={layers.cells.fadingPath} fill={accent} fillOpacity={0.3} />
-          ) : null}
-          {!hideTerritory && layers.cells.freshLoop ? (
-            <Path
-              d={layers.cells.freshLoop}
-              fill={accent}
-              fillOpacity={0.3}
-              stroke="rgba(255,255,255,0.14)"
-              strokeWidth={0.7}
-            />
-          ) : null}
-          {!hideTerritory && layers.cells.freshPath ? (
-            <Path
-              d={layers.cells.freshPath}
-              fill={accent}
-              fillOpacity={0.62}
-              stroke="rgba(255,255,255,0.3)"
-              strokeWidth={0.8}
-            />
-          ) : null}
+          {layers.online.map((g) => {
+            const k = g.f === 'fresh' ? 1 : g.f === 'fading' ? 0.7 : 0.45;
+            return (
+              <G key={`online-${g.k}`}>
+                {g.loops ? <Path d={g.loops} fill={g.color} fillOpacity={0.26 * k} /> : null}
+                <Path d={g.lines} stroke={g.color} strokeOpacity={0.14 * k} strokeWidth={14} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                <Path d={g.lines} stroke={g.color} strokeOpacity={0.3 * k} strokeWidth={7} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                <Path d={g.lines} stroke={g.color} strokeOpacity={k} strokeWidth={3} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                <Path d={g.lines} stroke="#FFFFFF" strokeOpacity={0.75 * k} strokeWidth={1} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+              </G>
+            );
+          })}
 
-          {layers.routes && !hideTerritory ? (
-            <Path
-              d={layers.routes}
-              stroke="#FFFFFF"
-              strokeOpacity={0.6}
-              strokeWidth={1.6}
-              fill="none"
-              strokeLinejoin="round"
-              strokeLinecap="round"
-            />
+          {/* Your territory: filled loops with a glowing outline along the route you took. */}
+          {!hideTerritory && layers.cells.freshPath ? (
+            <Path d={layers.cells.freshPath} fill={own} fillOpacity={0.1} />
           ) : null}
+          {!hideTerritory && layers.loopFill ? (
+            <Path d={layers.loopFill} fill={own} fillOpacity={0.26} />
+          ) : null}
+          {!hideTerritory
+            ? (['stale', 'fading', 'fresh'] as const).map((f) => {
+                const d = layers.routeLines[f];
+                if (!d) return null;
+                const color = f === 'stale' ? '#94A3B8' : own;
+                const k = f === 'fresh' ? 1 : f === 'fading' ? 0.7 : 0.45;
+                return (
+                  <G key={`route-${f}`}>
+                    <Path d={d} stroke={color} strokeOpacity={0.14 * k} strokeWidth={14} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                    <Path d={d} stroke={color} strokeOpacity={0.3 * k} strokeWidth={7} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                    <Path d={d} stroke={color} strokeOpacity={k} strokeWidth={3} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                    <Path d={d} stroke="#FFFFFF" strokeOpacity={0.75 * k} strokeWidth={1} fill="none" strokeLinejoin="round" strokeLinecap="round" />
+                  </G>
+                );
+              })
+            : null}
 
           {layers.selected ? (
-            <Path d={layers.selected} stroke="#FFFFFF" strokeWidth={2} fill="none" />
+            <Path d={layers.selected} fill="#FFFFFF" fillOpacity={0.22} />
           ) : null}
           {layers.selectedStart ? (
             <Circle

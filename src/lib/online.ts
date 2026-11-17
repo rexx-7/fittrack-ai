@@ -1,7 +1,7 @@
 import { KEYS } from './keys';
 import { LOCAL_CONFIG } from './localConfig';
 import { readJSON, writeJSON } from './storage';
-import { CellInfo, buildTerritory, cellCenter, cellKey } from './territory';
+import { CellInfo, RouteInput, XY, buildTerritory, cellAreaM2, cellCenter, cellKey, project, unproject } from './territory';
 
 /**
  * Shared territory, so players can see and take each other's ground.
@@ -151,7 +151,8 @@ export async function fetchLeaderboard(): Promise<LeaderRow[]> {
 
 /* ------------------------------- claiming --------------------------------- */
 
-export type ClaimResult = { total: number; taken: number };
+/** `areaKm2` / `takenKm2` are the real-world size of what was claimed / taken. */
+export type ClaimResult = { total: number; taken: number; areaKm2: number; takenKm2: number };
 
 /**
  * Claims cells for a player. Any cell someone else held becomes yours
@@ -167,7 +168,7 @@ export async function claimCells(player: Player, cells: Iterable<CellInfo | stri
       list.push({ q: c.q, r: c.r });
     }
   }
-  if (!ONLINE_CONFIGURED || list.length === 0) return { total: 0, taken: 0 };
+  if (!ONLINE_CONFIGURED || list.length === 0) return { total: 0, taken: 0, areaKm2: 0, takenKm2: 0 };
 
   let total = 0;
   let taken = 0;
@@ -179,7 +180,29 @@ export async function claimCells(player: Player, cells: Iterable<CellInfo | stri
     total += Number(out.total) || 0;
     taken += Number(out.taken) || 0;
   }
-  return { total, taken };
+
+  let areaM2 = 0;
+  list.forEach((c) => {
+    areaM2 += cellAreaM2(cellCenter(c).y);
+  });
+  const takenKm2 = total > 0 ? ((areaM2 / list.length) * taken) / 1e6 : 0;
+  return { total, taken, areaKm2: areaM2 / 1e6, takenKm2 };
+}
+
+/** How many cells a player holds in total (null if it can't be read). */
+export async function fetchOwnerCells(ownerId: string): Promise<number | null> {
+  if (!ONLINE_CONFIGURED) return null;
+  try {
+    const res = await fetch(`${URL_BASE}/rest/v1/cells?select=q&owner_id=eq.${encodeURIComponent(ownerId)}`, {
+      headers: headers({ Prefer: 'count=exact', Range: '0-0' }),
+    });
+    if (!res.ok) return null;
+    const range = res.headers.get('content-range') || '';
+    const total = Number(range.split('/')[1]);
+    return Number.isFinite(total) ? total : null;
+  } catch {
+    return null;
+  }
 }
 
 /* ------------------------------- drawing ---------------------------------- */
@@ -207,5 +230,148 @@ export async function claimRunOnline(run: {
   const t = buildTerritory([run], run.startedAt);
   const keys = t.runs[0]?.cells ?? [];
   if (keys.length === 0) return null;
+  // Save the shape of the run too, so everyone sees the territory as it was really covered.
+  void uploadRunRoute(player, run, t.runs[0]).catch(() => undefined);
   return claimCells(player, keys);
+}
+
+/* ---------------------------- route outlines ------------------------------ */
+
+/** A run as other players see it: the route you took and the loops you closed. */
+export type OnlineRoute = {
+  id: string;
+  ownerId: string;
+  name: string;
+  color: string;
+  type: string;
+  startedAt: number;
+  distanceM: number;
+  durationSec: number;
+  path: XY[];
+  loopPolys: XY[][];
+};
+
+type RouteRow = {
+  id: string;
+  owner_id: string;
+  name: string;
+  color: string;
+  type: string;
+  started_at: number;
+  distance_m: number;
+  duration_s: number;
+  path: [number, number][];
+  loops: [number, number][][];
+};
+
+const toLL = (p: XY): [number, number] => {
+  const ll = unproject(p.x, p.y);
+  return [Math.round(ll.latitude * 1e5) / 1e5, Math.round(ll.longitude * 1e5) / 1e5];
+};
+const fromLL = (p: [number, number]): XY => project(p[0], p[1]);
+
+/** What last went wrong with route sharing, shown on the map so it can be fixed. */
+export const routeDebug = { upload: '', fetch: '' };
+
+const SYNCED_KEY = '@fittrack_synced_routes_v1';
+
+async function markSynced(id: string) {
+  const done = await readJSON<string[]>(SYNCED_KEY, []);
+  if (!done.includes(id)) await writeJSON(SYNCED_KEY, [...done, id].slice(-500));
+}
+
+async function uploadRunRoute(
+  player: Player,
+  run: { id: string; type: string; startedAt: number; distanceM: number },
+  result: { path: XY[]; loopPolys: XY[][]; durationSec: number } | undefined,
+): Promise<boolean> {
+  if (!result || result.path.length < 2) return false;
+  const path = result.path.map(toLL);
+  const lats = path.map((p) => p[0]);
+  const lngs = path.map((p) => p[1]);
+  const body = {
+    id: run.id,
+    owner_id: player.id,
+    name: player.name,
+    color: player.color,
+    type: run.type,
+    started_at: run.startedAt,
+    distance_m: Math.round(run.distanceM),
+    duration_s: result.durationSec,
+    min_lat: Math.min(...lats),
+    max_lat: Math.max(...lats),
+    min_lng: Math.min(...lngs),
+    max_lng: Math.max(...lngs),
+    path,
+    loops: result.loopPolys.map((poly) => poly.map(toLL)),
+  };
+  const res = await fetch(`${URL_BASE}/rest/v1/run_routes`, {
+    method: 'POST',
+    headers: headers({ Prefer: 'resolution=merge-duplicates,return=minimal' }),
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const text = await res.text().catch(() => '');
+    routeDebug.upload = `Upload failed (${res.status}) ${text.slice(0, 140)}`;
+    console.warn('run_routes upload failed', res.status, text);
+    return false;
+  }
+  routeDebug.upload = '';
+  await markSynced(run.id);
+  return true;
+}
+
+/**
+ * Uploads runs saved on this device that others can't see yet, so everyone gets to see
+ * the real path of past runs too. Returns how many were uploaded.
+ */
+export async function syncLocalRoutes(runs: RouteInput[]): Promise<number> {
+  if (!ONLINE_CONFIGURED) return 0;
+  const player = await getPlayer();
+  if (!player) return 0;
+  const done = new Set(await readJSON<string[]>(SYNCED_KEY, []));
+  if (runs.length === 0) routeDebug.upload = 'No runs are saved on this device, so there is nothing to share from here.';
+  const todo = runs.filter((r) => !done.has(r.id) && r.points.length >= 5).slice(-30);
+  let sent = 0;
+  for (const run of todo) {
+    try {
+      const t = buildTerritory([run], run.startedAt);
+      if (await uploadRunRoute(player, run, t.runs[0])) sent += 1;
+    } catch {
+      // try again next time
+    }
+  }
+  return sent;
+}
+
+/** Routes of everyone that touch the visible area. Empty if the routes table isn't set up. */
+export async function fetchRoutes(box: { minLat: number; maxLat: number; minLng: number; maxLng: number }): Promise<OnlineRoute[]> {
+  if (!ONLINE_CONFIGURED) return [];
+  try {
+    const url =
+      `${URL_BASE}/rest/v1/run_routes?select=id,owner_id,name,color,type,started_at,distance_m,duration_s,path,loops` +
+      `&max_lat=gte.${box.minLat}&min_lat=lte.${box.maxLat}&max_lng=gte.${box.minLng}&min_lng=lte.${box.maxLng}` +
+      `&order=started_at.desc&limit=250`;
+    const res = await fetch(url, { headers: headers() });
+    if (!res.ok) {
+      routeDebug.fetch = `Reading routes failed (${res.status}) ${(await res.text().catch(() => '')).slice(0, 140)}`;
+      return [];
+    }
+    routeDebug.fetch = '';
+    const rows = (await res.json()) as RouteRow[];
+    return rows.map((r) => ({
+      id: r.id,
+      ownerId: r.owner_id,
+      name: r.name || 'Runner',
+      color: r.color || '#94A3B8',
+      type: r.type,
+      startedAt: Number(r.started_at) || 0,
+      distanceM: Number(r.distance_m) || 0,
+      durationSec: Number(r.duration_s) || 0,
+      path: (r.path || []).map(fromLL),
+      loopPolys: (r.loops || []).map((poly) => poly.map(fromLL)),
+    }));
+  } catch {
+    return [];
+  }
 }

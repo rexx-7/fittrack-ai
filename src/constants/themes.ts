@@ -7,7 +7,27 @@ export type ThemeId =
   | 'rose'
   | 'emerald'
   | 'midnight'
-  | 'graphite';
+  | 'graphite'
+  | 'saffron'
+  | 'holi'
+  | 'monsoon'
+  | 'chai'
+  | 'mehendi'
+  | 'peacock'
+  | 'crimson'
+  | 'gold'
+  | 'lavender'
+  | 'neon'
+  | 'mint'
+  | 'copper'
+  | 'indigo'
+  | 'turmeric'
+  | 'jamun'
+  | 'kesar'
+  | 'lotus'
+  | 'forest'
+  | 'arctic'
+  | 'ember';
 
 export type GlassThemeDef = {
   id: ThemeId;
@@ -89,6 +109,186 @@ export const THEMES: GlassThemeDef[] = [
     baseMid: '#0D0D10',
     orbs: ['#9CA3AF', '#64748B', '#94A3B8', '#9CA3AF'],
     intensity: 0.8,
+  },
+  {
+    id: 'saffron',
+    name: 'Saffron',
+    accent: '#FF9933',
+    baseTop: '#0C0703',
+    baseMid: '#170E06',
+    orbs: ['#FF9933', '#138808', '#F59E0B', '#FF9933'],
+    intensity: 1,
+  },
+  {
+    id: 'holi',
+    name: 'Holi',
+    accent: '#E879F9',
+    baseTop: '#08040C',
+    baseMid: '#140A1B',
+    orbs: ['#E879F9', '#FACC15', '#22D3EE', '#FB7185'],
+    intensity: 1.1,
+  },
+  {
+    id: 'monsoon',
+    name: 'Monsoon',
+    accent: '#5EEAD4',
+    baseTop: '#030A0A',
+    baseMid: '#07151A',
+    orbs: ['#5EEAD4', '#38BDF8', '#64748B', '#2DD4BF'],
+    intensity: 0.9,
+  },
+  {
+    id: 'chai',
+    name: 'Chai',
+    accent: '#D6A06A',
+    baseTop: '#0A0604',
+    baseMid: '#150E09',
+    orbs: ['#D6A06A', '#92400E', '#F59E0B', '#B45309'],
+    intensity: 0.9,
+  },
+  {
+    id: 'mehendi',
+    name: 'Mehendi',
+    accent: '#84CC16',
+    baseTop: '#050A03',
+    baseMid: '#0C1507',
+    orbs: ['#84CC16', '#166534', '#CA8A04', '#65A30D'],
+    intensity: 1,
+  },
+  {
+    id: 'peacock',
+    name: 'Peacock',
+    accent: '#06B6D4',
+    baseTop: '#03080C',
+    baseMid: '#06141C',
+    orbs: ['#06B6D4', '#2563EB', '#10B981', '#7C3AED'],
+    intensity: 1.05,
+  },
+  {
+    id: 'crimson',
+    name: 'Crimson',
+    accent: '#F43F5E',
+    baseTop: '#0B0406',
+    baseMid: '#17080C',
+    orbs: ['#F43F5E', '#9F1239', '#F97316', '#E11D48'],
+    intensity: 1,
+  },
+  {
+    id: 'gold',
+    name: 'Royal Gold',
+    accent: '#FACC15',
+    baseTop: '#0A0803',
+    baseMid: '#151006',
+    orbs: ['#FACC15', '#B45309', '#EAB308', '#A16207'],
+    intensity: 0.95,
+  },
+  {
+    id: 'lavender',
+    name: 'Lavender',
+    accent: '#C4B5FD',
+    baseTop: '#07060D',
+    baseMid: '#100E1A',
+    orbs: ['#C4B5FD', '#818CF8', '#F0ABFC', '#A78BFA'],
+    intensity: 0.95,
+  },
+  {
+    id: 'neon',
+    name: 'Neon',
+    accent: '#22D3EE',
+    baseTop: '#020306',
+    baseMid: '#080B14',
+    orbs: ['#22D3EE', '#F472B6', '#A3E635', '#8B5CF6'],
+    intensity: 1.25,
+  },
+  {
+    id: 'mint',
+    name: 'Mint',
+    accent: '#6EE7B7',
+    baseTop: '#030907',
+    baseMid: '#07140F',
+    orbs: ['#6EE7B7', '#5EEAD4', '#BEF264', '#34D399'],
+    intensity: 0.95,
+  },
+  {
+    id: 'copper',
+    name: 'Copper',
+    accent: '#FB7185',
+    baseTop: '#0B0505',
+    baseMid: '#170B0A',
+    orbs: ['#F97316', '#FB7185', '#B45309', '#FDBA74'],
+    intensity: 0.9,
+  },
+  {
+    id: 'indigo',
+    name: 'Indigo',
+    accent: '#818CF8',
+    baseTop: '#04050E',
+    baseMid: '#0A0B1E',
+    orbs: ['#818CF8', '#4F46E5', '#38BDF8', '#6366F1'],
+    intensity: 1,
+  },
+  {
+    id: 'turmeric',
+    name: 'Turmeric',
+    accent: '#FBBF24',
+    baseTop: '#0A0702',
+    baseMid: '#171005',
+    orbs: ['#FBBF24', '#F97316', '#CA8A04', '#FDE047'],
+    intensity: 1,
+  },
+  {
+    id: 'jamun',
+    name: 'Jamun',
+    accent: '#A855F7',
+    baseTop: '#080310',
+    baseMid: '#12071E',
+    orbs: ['#A855F7', '#6D28D9', '#DB2777', '#7E22CE'],
+    intensity: 1,
+  },
+  {
+    id: 'kesar',
+    name: 'Kesar',
+    accent: '#FB923C',
+    baseTop: '#0C0603',
+    baseMid: '#190D06',
+    orbs: ['#FB923C', '#FDBA74', '#DC2626', '#F59E0B'],
+    intensity: 1.05,
+  },
+  {
+    id: 'lotus',
+    name: 'Lotus',
+    accent: '#F9A8D4',
+    baseTop: '#0A0508',
+    baseMid: '#180A12',
+    orbs: ['#F9A8D4', '#FDA4AF', '#C084FC', '#FBCFE8'],
+    intensity: 0.95,
+  },
+  {
+    id: 'forest',
+    name: 'Forest',
+    accent: '#4ADE80',
+    baseTop: '#020804',
+    baseMid: '#06120A',
+    orbs: ['#4ADE80', '#15803D', '#0D9488', '#65A30D'],
+    intensity: 0.9,
+  },
+  {
+    id: 'arctic',
+    name: 'Arctic',
+    accent: '#7DD3FC',
+    baseTop: '#04080C',
+    baseMid: '#09131C',
+    orbs: ['#7DD3FC', '#E0F2FE', '#818CF8', '#38BDF8'],
+    intensity: 0.9,
+  },
+  {
+    id: 'ember',
+    name: 'Ember',
+    accent: '#F97316',
+    baseTop: '#0A0402',
+    baseMid: '#170A05',
+    orbs: ['#F97316', '#DC2626', '#FACC15', '#EA580C'],
+    intensity: 1.1,
   },
 ];
 

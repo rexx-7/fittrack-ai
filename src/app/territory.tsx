@@ -101,7 +101,7 @@ function TerritoryScreen() {
   return (
     <Screen
       title="Territory"
-      subtitle="Every hexagon you run through is yours. Close a loop and the whole inside is yours too."
+      subtitle="Every area you run through is yours. Close a loop and the whole inside is yours too."
       scrollEnabled={!touching}
     >
       {loading ? (
@@ -119,7 +119,7 @@ function TerritoryScreen() {
         <>
           <View style={styles.tileRow}>
             <Tile compact value={formatArea(stats.areaKm2)} label="Territory" />
-            <Tile compact value={String(stats.cells)} label="Hexagons" />
+            <Tile compact value={String(stats.runs)} label="Runs" />
             <Tile compact value={String(stats.loops)} label="Loops closed" />
           </View>
 
@@ -187,7 +187,7 @@ function TerritoryScreen() {
                     <Text style={[styles.runNew, run.newCells === 0 && styles.runNewZero]}>
                       {run.newCells > 0 ? `+${run.newCells}` : '0 new'}
                     </Text>
-                    <Text style={styles.runMeta}>hexagons</Text>
+                    <Text style={styles.runMeta}>new areas</Text>
                   </View>
                 </Pressable>
               );
@@ -207,16 +207,16 @@ function TerritoryScreen() {
       {showHow ? (
         <Panel>
           <Text style={styles.rule}>
-            <Text style={styles.ruleStrong}>Run through it.</Text> Every hexagon your GPS route
+            <Text style={styles.ruleStrong}>Run through it.</Text> Every area your GPS route
             passes through becomes yours.
           </Text>
           <Text style={styles.rule}>
             <Text style={styles.ruleStrong}>Close a loop.</Text> Come back to within about 50 m of
             a point you already passed, around an area at least a small block wide, and every
-            hexagon inside the loop is yours too.
+            area inside the loop is yours too.
           </Text>
           <Text style={styles.rule}>
-            <Text style={styles.ruleStrong}>Keep it fresh.</Text> Hexagons stay bright for 7 days,
+            <Text style={styles.ruleStrong}>Keep it fresh.</Text> Territory stays bright for 7 days,
             dim for 21, then turn grey until you run through them again.
           </Text>
           <Text style={styles.rule}>

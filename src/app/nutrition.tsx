@@ -21,8 +21,9 @@ import { glass } from '../constants/glassTheme';
 import { FocusGate } from '../components/ui/FocusGate';
 import { palette, themedStyles } from '../constants/themes';
 import { recordWaterDay } from '../lib/storage';
+import { INDIAN_FOODS, isNonVeg } from '../lib/indianFoods';
 
-type Meal = 'Breakfast' | 'Lunch' | 'Dinner' | 'Snacks';
+type Meal = 'Breakfast' | 'Lunch' | 'Dinner' | 'Snacks' | 'Pre-workout' | 'Post-workout';
 
 type Food = {
   id: string;
@@ -544,7 +545,34 @@ const FOOD_LIBRARY: Food[] = [
   { id: 'cg-thali', name: 'Rice, dal and bhaji plate (Chhattisgarhi)', serving: '1 plate (400 g)', calories: 505, protein: 14, carbs: 85, fats: 12, fiber: 10, sugar: 5, saturatedFat: 3, sodium: 900, cholesterol: 0 },
 ];
 
-const MEALS: Meal[] = ['Breakfast', 'Lunch', 'Dinner', 'Snacks'];
+// Built-in foods plus the big Indian list; names already in the base list are skipped.
+const ALL_FOODS: Food[] = (() => {
+  const seen = new Set(FOOD_LIBRARY.map((f) => f.name.toLowerCase()));
+  return [...FOOD_LIBRARY, ...INDIAN_FOODS.filter((f) => !seen.has(f.name.toLowerCase()))];
+})();
+
+const FAVS_KEY = '@fittrack_ai_fav_foods_v1';
+const RECENTS_KEY = '@fittrack_ai_recent_foods_v1';
+type FoodFilter = 'all' | 'veg' | 'nonveg' | 'protein' | 'fav' | 'recent';
+const FOOD_FILTERS: { id: FoodFilter; label: string }[] = [
+  { id: 'all', label: 'All' },
+  { id: 'veg', label: '🟢 Veg' },
+  { id: 'nonveg', label: '🔴 Non-veg' },
+  { id: 'protein', label: '💪 High protein' },
+  { id: 'fav', label: '★ Favourites' },
+  { id: 'recent', label: '🕘 Recent' },
+];
+
+const MEALS: Meal[] = ['Breakfast', 'Lunch', 'Dinner', 'Snacks', 'Pre-workout', 'Post-workout'];
+
+/** Sensible starting meal for the time of day. */
+function defaultMealForNow(): Meal {
+  const h = new Date().getHours();
+  if (h < 11) return 'Breakfast';
+  if (h < 15) return 'Lunch';
+  if (h < 19) return 'Snacks';
+  return 'Dinner';
+}
 
 function getLocalDate(date = new Date()) {
   const year = date.getFullYear();
@@ -571,10 +599,34 @@ function numberText(value: number | string | null | undefined) {
 function NutritionScreen() {
   const [entries, setEntries] = useState<FoodEntry[]>([]);
   const [targets, setTargets] = useState<NutritionTargets>(DEFAULT_TARGETS);
-  const [selectedMeal, setSelectedMeal] = useState<Meal>('Breakfast');
+  const [selectedMeal, setSelectedMeal] = useState<Meal>(defaultMealForNow);
   const [selectedFood, setSelectedFood] = useState<Food | null>(null);
 
   const [search, setSearch] = useState('');
+  const [foodFilter, setFoodFilter] = useState<FoodFilter>('all');
+  const [favIds, setFavIds] = useState<string[]>([]);
+  const [recentIds, setRecentIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    AsyncStorage.getItem(FAVS_KEY).then((v) => { if (v) setFavIds(JSON.parse(v)); }).catch(() => {});
+    AsyncStorage.getItem(RECENTS_KEY).then((v) => { if (v) setRecentIds(JSON.parse(v)); }).catch(() => {});
+  }, []);
+
+  function toggleFav(id: string) {
+    setFavIds((prev) => {
+      const next = prev.includes(id) ? prev.filter((x) => x !== id) : [id, ...prev];
+      AsyncStorage.setItem(FAVS_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }
+
+  function rememberRecent(id: string) {
+    setRecentIds((prev) => {
+      const next = [id, ...prev.filter((x) => x !== id)].slice(0, 30);
+      AsyncStorage.setItem(RECENTS_KEY, JSON.stringify(next)).catch(() => {});
+      return next;
+    });
+  }
   const [quantity, setQuantity] = useState('1');
 
   const [showCustom, setShowCustom] = useState(false);
@@ -1087,13 +1139,41 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
     );
   }, [todayEntries]);
 
-  const filteredFoods = useMemo(() => {
-    const term = search.trim().toLowerCase();
+  // Ideas for the workout meals: quick carbs before, protein after.
+  const workoutSuggestions = useMemo(() => {
+    if (selectedMeal === 'Pre-workout') {
+      return ALL_FOODS.filter((f) => f.carbs >= 20 && f.fats <= 6 && f.protein >= 1 && f.calories <= 320)
+        .sort((a, b) => (b.carbs - b.fats * 2) - (a.carbs - a.fats * 2))
+        .slice(0, 10);
+    }
+    if (selectedMeal === 'Post-workout') {
+      return ALL_FOODS.filter((f) => f.protein >= 18 && f.fats <= 14)
+        .sort((a, b) => b.protein / Math.max(b.calories, 1) - a.protein / Math.max(a.calories, 1))
+        .slice(0, 10);
+    }
+    return [];
+  }, [selectedMeal]);
 
-    return FOOD_LIBRARY.filter((food) =>
-      food.name.toLowerCase().includes(term),
-    ).slice(0, 20);
-  }, [search]);
+  const filteredFoods = useMemo(() => {
+    // Every word must appear somewhere in the name, in any order.
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+
+    const pool =
+      foodFilter === 'recent'
+        ? recentIds.map((id) => ALL_FOODS.find((f) => f.id === id)).filter(Boolean) as Food[]
+        : foodFilter === 'fav'
+          ? favIds.map((id) => ALL_FOODS.find((f) => f.id === id)).filter(Boolean) as Food[]
+          : ALL_FOODS;
+
+    return pool.filter((food) => {
+      const name = food.name.toLowerCase();
+      if (!words.every((w) => name.includes(w))) return false;
+      if (foodFilter === 'veg') return !isNonVeg(food.name);
+      if (foodFilter === 'nonveg') return isNonVeg(food.name);
+      if (foodFilter === 'protein') return food.protein >= 15;
+      return true;
+    }).slice(0, 40);
+  }, [search, foodFilter, favIds, recentIds]);
 
   function addFood() {
     if (!selectedFood) {
@@ -1121,6 +1201,7 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
 
     haptic.success();
     setEntries((previous) => [entry, ...previous]);
+    rememberRecent(selectedFood.id);
 
     setSearch('');
     setSelectedFood(null);
@@ -1438,7 +1519,49 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
             autoCapitalize="none"
           />
 
-          <Text style={styles.fieldLabel}>Indian & quick foods · approximate serving values</Text>
+          {workoutSuggestions.length > 0 && search.trim() === '' && !selectedFood ? (
+            <View>
+              <Text style={styles.fieldLabel}>
+                {selectedMeal === 'Pre-workout'
+                  ? '⚡ Good before training: quick carbs, low fat'
+                  : '💪 Good after training: protein-rich'}
+              </Text>
+              <View style={styles.mealRow}>
+                {workoutSuggestions.map((food) => (
+                  <Pressable
+                    key={food.id}
+                    onPress={() => { setSelectedFood(food); setSearch(food.name); }}
+                    style={styles.mealChip}
+                  >
+                    <Text style={styles.mealChipText}>
+                      {food.name.length > 34 ? `${food.name.slice(0, 32)}…` : food.name}
+                      {` · ${selectedMeal === 'Post-workout' ? `${numberText(food.protein)}g P` : `${food.calories} kcal`}`}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+          ) : null}
+
+          <View style={styles.mealRow}>
+            {FOOD_FILTERS.map((f) => (
+              <Pressable
+                key={f.id}
+                onPress={() => setFoodFilter(f.id)}
+                style={[styles.mealChip, foodFilter === f.id && styles.selectedChip]}
+              >
+                <Text style={[styles.mealChipText, foodFilter === f.id && styles.selectedChipText]}>
+                  {f.label}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <Text style={styles.fieldLabel}>
+            {filteredFoods.length === 0 && (foodFilter === 'fav' || foodFilter === 'recent')
+              ? foodFilter === 'fav' ? 'No favourites yet. Tap ☆ next to a food.' : 'Foods you log will show up here.'
+              : `${ALL_FOODS.length} Indian & quick foods · approximate serving values`}
+          </Text>
           {filteredFoods.map((food, foodIndex) => (
             <Pressable
               key={`${food.id}-${foodIndex}`}
@@ -1459,6 +1582,11 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
               <Text style={styles.foodCalories}>
                 {food.calories} kcal
               </Text>
+              <Pressable onPress={() => toggleFav(food.id)} hitSlop={10}>
+                <Text style={{ color: palette.accent, fontSize: 20, marginLeft: 10 }}>
+                  {favIds.includes(food.id) ? '★' : '☆'}
+                </Text>
+              </Pressable>
             </Pressable>
           ))}
 
@@ -1585,7 +1713,11 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
 
               return (
                 <View key={meal} style={styles.mealSection}>
-                  <Text style={styles.mealHeading}>{meal}</Text>
+                  <Text style={styles.mealHeading}>
+                    {meal}
+                    {' · '}
+                    {Math.round(mealEntries.reduce((sum, e) => sum + e.calories * e.quantity, 0))} kcal
+                  </Text>
 
                   {mealEntries.map((entry) => (
                     <View key={entry.entryId} style={styles.logEntry}>
@@ -1642,7 +1774,7 @@ if (!Array.isArray(analysis.foods) || analysis.foods.length === 0) {
           <TextInput value={recipeServings} onChangeText={setRecipeServings} keyboardType="number-pad" placeholder="2" placeholderTextColor="#777D8B" style={styles.input} />
           <Text style={styles.fieldLabel}>Find an ingredient</Text>
           <TextInput value={recipeSearch} onChangeText={(value) => { setRecipeSearch(value); setRecipeSelectedFood(null); }} placeholder="Search roti, paneer, rice, egg..." placeholderTextColor="#777D8B" style={styles.input} />
-          {recipeSearch.trim() !== '' && FOOD_LIBRARY.filter((food) => food.name.toLowerCase().includes(recipeSearch.trim().toLowerCase())).slice(0, 6).map((food) => (
+          {recipeSearch.trim() !== '' && ALL_FOODS.filter((food) => recipeSearch.trim().toLowerCase().split(/\s+/).every((w) => food.name.toLowerCase().includes(w))).slice(0, 8).map((food) => (
             <Pressable key={food.id} style={[styles.foodOption, recipeSelectedFood?.id === food.id && styles.selectedFoodOption]} onPress={() => setRecipeSelectedFood(food)}>
               <View style={styles.foodOptionText}><Text style={styles.foodName}>{food.name}</Text><Text style={styles.foodServing}>{food.serving}</Text></View><Text style={styles.foodCalories}>{food.calories} kcal</Text>
             </Pressable>
