@@ -7,6 +7,7 @@ import { FocusGate } from '../components/ui/FocusGate';
 import { Sparkline } from '../components/ui/charts';
 import {
   ActionButton,
+  Chip,
   EmptyNote,
   Panel,
   Screen,
@@ -18,7 +19,13 @@ import {
   MEASURE_SITES,
   MeasureKey,
   MeasurementEntry,
+  Sex,
+  bmiCategory,
+  bodyFatCategory,
+  calcBmi,
+  navyBodyFat,
   normalizeMeasurements,
+  normalizeWeights,
   siteSeries,
 } from '../lib/body';
 import { dateKey, shortDate } from '../lib/dates';
@@ -35,9 +42,28 @@ function MeasurementsScreen() {
   const [draft, setDraft] = useState<Partial<Record<MeasureKey, string>>>({});
   const [saved, setSaved] = useState(false);
 
+  // BMI / body fat calculator inputs (prefilled from the profile).
+  const [sex, setSex] = useState<Sex | undefined>(undefined);
+  const [heightText, setHeightText] = useState('');
+  const [weightText, setWeightText] = useState('');
+
   const load = useCallback(async () => {
     const raw = await readJSON<unknown>(KEYS.measurements, []);
     setEntries(normalizeMeasurements(raw));
+
+    const profile = await readJSON<Record<string, unknown> | null>(KEYS.profile, null);
+    const weights = normalizeWeights(await readJSON<unknown>(KEYS.weight, []));
+    const latestWeight = weights[weights.length - 1]?.weight;
+
+    if (profile && typeof profile === 'object') {
+      if (profile.sex === 'male' || profile.sex === 'female') {
+        setSex((current) => current ?? (profile.sex as Sex));
+      }
+      const h = Number(profile.height);
+      if (Number.isFinite(h) && h > 0) setHeightText((t) => t || String(h));
+      const w = latestWeight ?? Number(profile.currentWeight);
+      if (Number.isFinite(w) && w > 0) setWeightText((t) => t || String(w));
+    }
   }, []);
 
   useFocusEffect(
@@ -64,6 +90,38 @@ function MeasurementsScreen() {
       }),
     [entries],
   );
+
+  const num = (text: string) => Number(text.replace(',', '.').trim());
+
+  /** A value typed in "Log today", else the latest saved one. */
+  const siteValue = (key: MeasureKey): number | undefined => {
+    const typed = num(draft[key] ?? '');
+    if (Number.isFinite(typed) && typed > 0) return typed;
+    return rows.find((r) => r.site.key === key)?.latest;
+  };
+
+  const composition = useMemo(() => {
+    const heightCm = num(heightText);
+    const weightKg = num(weightText);
+    const bmi = calcBmi(weightKg, heightCm);
+    const neck = siteValue('neck');
+    const waist = siteValue('waist');
+    const hips = siteValue('hips');
+
+    const bodyFat =
+      sex && neck && waist
+        ? navyBodyFat({ sex, heightCm, neckCm: neck, waistCm: waist, hipsCm: hips })
+        : null;
+
+    const missing: string[] = [];
+    if (!sex) missing.push('sex');
+    if (!neck) missing.push('neck');
+    if (!waist) missing.push('waist');
+    if (sex === 'female' && !hips) missing.push('hips');
+
+    return { bmi, bodyFat, missing, leanKg: bodyFat !== null && weightKg > 0 ? weightKg * (1 - bodyFat / 100) : null };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sex, heightText, weightText, draft, rows]);
 
   const save = async () => {
     const values: Partial<Record<MeasureKey, number>> = {};
@@ -159,6 +217,78 @@ function MeasurementsScreen() {
         <ActionButton title={saved ? 'Saved ✓' : 'Save measurements'} onPress={save} />
       </Panel>
 
+      <SectionTitle title="BMI & body fat" />
+      <Panel>
+        <Text style={styles.inputLabel}>SEX (FOR THE FORMULA)</Text>
+        <View style={styles.chipRow}>
+          <Chip label="Male" active={sex === 'male'} onPress={() => setSex('male')} />
+          <Chip label="Female" active={sex === 'female'} onPress={() => setSex('female')} />
+        </View>
+
+        <View style={styles.inputGrid}>
+          <View style={styles.inputCell}>
+            <Text style={styles.inputLabel}>Height (cm)</Text>
+            <TextInput
+              style={styles.input}
+              value={heightText}
+              onChangeText={setHeightText}
+              placeholder="175"
+              placeholderTextColor="#6B7280"
+              keyboardType="decimal-pad"
+              maxLength={5}
+              accessibilityLabel="Height in centimetres"
+            />
+          </View>
+          <View style={styles.inputCell}>
+            <Text style={styles.inputLabel}>Weight (kg)</Text>
+            <TextInput
+              style={styles.input}
+              value={weightText}
+              onChangeText={setWeightText}
+              placeholder="70"
+              placeholderTextColor="#6B7280"
+              keyboardType="decimal-pad"
+              maxLength={6}
+              accessibilityLabel="Weight in kilograms"
+            />
+          </View>
+        </View>
+
+        <View style={styles.resultRow}>
+          <View style={styles.resultCell}>
+            <Text style={styles.resultValue}>
+              {composition.bmi !== null ? composition.bmi.toFixed(1) : '--'}
+            </Text>
+            <Text style={styles.resultLabel}>BMI</Text>
+            {composition.bmi !== null ? (
+              <Text style={styles.resultSub}>{bmiCategory(composition.bmi)}</Text>
+            ) : null}
+          </View>
+          <View style={styles.resultCell}>
+            <Text style={styles.resultValue}>
+              {composition.bodyFat !== null ? `${composition.bodyFat.toFixed(1)}%` : '--'}
+            </Text>
+            <Text style={styles.resultLabel}>Body fat</Text>
+            {composition.bodyFat !== null && sex ? (
+              <Text style={styles.resultSub}>{bodyFatCategory(composition.bodyFat, sex)}</Text>
+            ) : null}
+          </View>
+          <View style={styles.resultCell}>
+            <Text style={styles.resultValue}>
+              {composition.leanKg !== null ? fmt(composition.leanKg) : '--'}
+            </Text>
+            <Text style={styles.resultLabel}>Lean mass kg</Text>
+          </View>
+        </View>
+
+        <Text style={styles.tip}>
+          {composition.bodyFat === null && composition.missing.length > 0
+            ? `Body fat uses the US Navy tape method. Add your ${composition.missing.join(', ')} above (or from a saved entry) to see it. `
+            : 'Body fat is an estimate from the US Navy tape method, usually within a few points. '}
+          BMI ignores muscle, so it can read high for lifters.
+        </Text>
+      </Panel>
+
       <SectionTitle title="Trends" />
       <Panel>
         {entries.length === 0 ? (
@@ -250,6 +380,12 @@ const styles = themedStyles(() => ({
     fontWeight: '700',
   },
   tip: { color: '#858B99', fontSize: 12, lineHeight: 18, marginVertical: 14 },
+  chipRow: { flexDirection: 'row', gap: 8, marginBottom: 14 },
+  resultRow: { flexDirection: 'row', gap: 10, marginTop: 16 },
+  resultCell: { flex: 1, alignItems: 'center' },
+  resultValue: { color: '#FFFFFF', fontSize: 24, fontWeight: '800' },
+  resultLabel: { color: '#C3C7D1', fontSize: 12, fontWeight: '700', marginTop: 2 },
+  resultSub: { color: palette.accent, fontSize: 12, fontWeight: '700', marginTop: 2 },
 
   divider: { borderTopWidth: 1, borderTopColor: glass.edge },
   trendRow: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 12 },

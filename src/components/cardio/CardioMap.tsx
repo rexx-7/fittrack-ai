@@ -103,6 +103,8 @@ const fmtDur = (sec: number) => {
   const r = t % 60;
   return h > 0 ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}:${String(r).padStart(2, '0')}`;
 };
+const paceText = (distanceM: number, sec: number) =>
+  distanceM > 50 && sec > 0 ? `${fmtDur(sec / (distanceM / 1000))} /km` : '--';
 const ago = (t: number) => {
   const days = Math.floor((Date.now() - t) / 86400000);
   return days <= 0 ? 'today' : days === 1 ? 'yesterday' : `${days} days ago`;
@@ -372,27 +374,6 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
     const theirs = mode === 'everyone' ? othersByKey.get(key) : undefined;
     const mineHere = territory.cells.get(key);
 
-    if (theirs && !(player && theirs.ownerId === player.id)) {
-      // Someone else's ground: show what is known now, then fill in their total.
-      const inView = others.filter((o) => o.ownerId === theirs.ownerId).length;
-      setInspect({
-        name: theirs.name,
-        color: theirs.color,
-        mine: false,
-        x: centre.x,
-        y: centre.y,
-        claimedAt: theirs.claimedAt,
-        areaKm2: (inView * cellM2) / 1e6,
-        runKm: null,
-      });
-      void fetchOwnerCells(theirs.ownerId).then((count) => {
-        if (count == null || inspectSeq.current !== seq) return;
-        setInspect((cur) => (cur ? { ...cur, areaKm2: Math.max(cur.areaKm2, (count * cellM2) / 1e6) } : cur));
-      });
-      haptic.light();
-      return;
-    }
-
     // A route another player (or you, from another device) ran.
     const tol = Math.max(HEX_SIZE * 0.6, 26 / pxPerMetre(view ? view.zoom : 15));
     const online = mode === 'everyone' ? runAt<OnlineRoute>(onlineRoutes.filter((r) => !territory.runs.some((l) => l.id === r.id)), m.x, m.y, tol) : null;
@@ -414,6 +395,27 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
       void fetchOwnerCells(online.ownerId).then((count) => {
         if (count == null || inspectSeq.current !== seq) return;
         setInspect((cur) => (cur ? { ...cur, areaKm2: Math.max(cur.areaKm2, (count * cellM2) / 1e6), run: cur.run ? { ...cur.run } : cur.run } : cur));
+      });
+      haptic.light();
+      return;
+    }
+
+    if (theirs && !(player && theirs.ownerId === player.id)) {
+      // Someone else's ground: show what is known now, then fill in their total.
+      const inView = others.filter((o) => o.ownerId === theirs.ownerId).length;
+      setInspect({
+        name: theirs.name,
+        color: theirs.color,
+        mine: false,
+        x: centre.x,
+        y: centre.y,
+        claimedAt: theirs.claimedAt,
+        areaKm2: (inView * cellM2) / 1e6,
+        runKm: null,
+      });
+      void fetchOwnerCells(theirs.ownerId).then((count) => {
+        if (count == null || inspectSeq.current !== seq) return;
+        setInspect((cur) => (cur ? { ...cur, areaKm2: Math.max(cur.areaKm2, (count * cellM2) / 1e6) } : cur));
       });
       haptic.light();
       return;
@@ -668,20 +670,22 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
             </Text>
             {inspect.run ? (
               <>
-                <Text style={styles.inspectKm}>
-                  {inspect.run.km.toFixed(2)} km
-                  <Text style={styles.inspectSub}> {inspect.run.type.toLowerCase()}</Text>
-                </Text>
+                <View style={styles.inspectStats}>
+                  <View>
+                    <Text style={styles.inspectKm}>{inspect.run.km.toFixed(2)}</Text>
+                    <Text style={styles.inspectSub}>km</Text>
+                  </View>
+                  <View>
+                    <Text style={styles.inspectKm}>{inspect.run.durationSec > 0 ? fmtDur(inspect.run.durationSec) : '--'}</Text>
+                    <Text style={styles.inspectSub}>duration</Text>
+                  </View>
+                  <View>
+                    <Text style={styles.inspectKm}>{paceText(inspect.run.km * 1000, inspect.run.durationSec)}</Text>
+                    <Text style={styles.inspectSub}>avg pace</Text>
+                  </View>
+                </View>
                 <Text style={styles.inspectSub}>
-                  {inspect.run.durationSec > 0 ? `${fmtDur(inspect.run.durationSec)} · ` : ''}
-                  {inspect.run.durationSec > 0 && inspect.run.km > 0.05
-                    ? `${fmtDur(inspect.run.durationSec / inspect.run.km)} /km · `
-                    : ''}
-                  {inspect.run.areaKm2 > 0 ? `${fmtArea(inspect.run.areaKm2)} km² · ` : ''}{ago(inspect.run.startedAt)}
-                </Text>
-                <Text style={styles.inspectSub}>
-                  {inspect.areaKm2 > 0 ? `Total territory ${fmtArea(inspect.areaKm2)} km²` : ''}
-                  {inspect.runKm != null && inspect.runKm > 0 ? ` · ${inspect.runKm.toFixed(1)} km all runs` : ''}
+                  {inspect.run.type} · {inspect.run.areaKm2 > 0 ? `${fmtArea(inspect.run.areaKm2)} km² · ` : ''}{ago(inspect.run.startedAt)}
                 </Text>
               </>
             ) : (
@@ -842,17 +846,24 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
       ) : sheet === 'leaders' ? (
         <Sheet title="Top players" bottom={tabSpace} maxHeight={maxSheet} onClose={() => setSheet(null)}>
           {leaders.length === 0 ? (
-            <Text style={styles.muted}>No one has claimed ground yet.</Text>
+            <Text style={styles.muted}>No one has run yet.</Text>
           ) : (
-            leaders.map((l, i) => (
+            [...leaders].sort((x, y) => y.distanceM - x.distanceM).map((l, i) => (
               <View key={l.ownerId} style={styles.routeRow}>
                 <Text style={styles.rank}>{i + 1}</Text>
                 <View style={[styles.swatchSmall, { backgroundColor: l.color }]} />
-                <Text style={[styles.routeName, styles.routeMain]}>
-                  {l.name}
-                  {player && l.ownerId === player.id ? ' (you)' : ''}
-                </Text>
-                <Text style={styles.routeMeta}>{fmtArea((l.cells * leaderCellM2) / 1e6)} km²</Text>
+                <View style={styles.routeMain}>
+                  <Text style={styles.routeName}>
+                    {l.name}
+                    {player && l.ownerId === player.id ? ' (you)' : ''}
+                  </Text>
+                  <Text style={styles.routeMeta}>
+                    {l.distanceM > 0
+                      ? `Time ${fmtDur(l.durationSec)} · Pace ${paceText(l.distanceM, l.durationSec)}`
+                      : 'No runs yet'}
+                  </Text>
+                </View>
+                <Text style={styles.routeName}>{(l.distanceM / 1000).toFixed(2)} km</Text>
               </View>
             ))
           )}
@@ -919,6 +930,7 @@ const styles = themedStyles(() => ({
     position: 'absolute', left: 14, right: 78, zIndex: 20, flexDirection: 'row', alignItems: 'center', gap: 12,
     padding: 12, borderRadius: 18, backgroundColor: 'rgba(12,14,20,0.94)', borderWidth: 1, borderColor: glass.edge,
   },
+  inspectStats: { flexDirection: 'row', gap: 22, marginTop: 4, marginBottom: 2 },
   inspectDot: { width: 14, height: 14, borderRadius: 7, borderWidth: 2, borderColor: '#FFFFFF' },
   inspectBody: { flex: 1 },
   inspectName: { color: '#FFFFFF', fontSize: 15, fontWeight: '900' },

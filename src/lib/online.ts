@@ -36,7 +36,16 @@ export type OnlineCell = {
   claimedAt: number;
 };
 
-export type LeaderRow = { ownerId: string; name: string; color: string; cells: number };
+export type LeaderRow = {
+  ownerId: string;
+  name: string;
+  color: string;
+  cells: number;
+  /** Everything this player ran that has a saved route. */
+  distanceM: number;
+  durationSec: number;
+  runs: number;
+};
 
 function headers(extra?: Record<string, string>) {
   return {
@@ -146,7 +155,33 @@ export async function fetchLeaderboard(): Promise<LeaderRow[]> {
   });
   if (!res.ok) return [];
   const rows = (await res.json()) as { owner_id: string; name: string; color: string; cells: number }[];
-  return rows.map((r) => ({ ownerId: r.owner_id, name: r.name, color: r.color, cells: Number(r.cells) }));
+  const totals = new Map<string, { distanceM: number; durationSec: number; runs: number }>();
+  try {
+    const tr = await fetch(`${URL_BASE}/rest/v1/run_routes?select=owner_id,distance_m,duration_s&limit=5000`, { headers: headers() });
+    if (tr.ok) {
+      ((await tr.json()) as { owner_id: string; distance_m: number; duration_s: number }[]).forEach((r) => {
+        const t = totals.get(r.owner_id) ?? { distanceM: 0, durationSec: 0, runs: 0 };
+        t.distanceM += Number(r.distance_m) || 0;
+        t.durationSec += Number(r.duration_s) || 0;
+        t.runs += 1;
+        totals.set(r.owner_id, t);
+      });
+    }
+  } catch {
+    // totals are optional
+  }
+  return rows.map((r) => {
+    const t = totals.get(r.owner_id);
+    return {
+      ownerId: r.owner_id,
+      name: r.name,
+      color: r.color,
+      cells: Number(r.cells),
+      distanceM: t ? t.distanceM : 0,
+      durationSec: t ? t.durationSec : 0,
+      runs: t ? t.runs : 0,
+    };
+  });
 }
 
 /* ------------------------------- claiming --------------------------------- */

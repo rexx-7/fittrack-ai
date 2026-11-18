@@ -426,7 +426,7 @@ export function TerritoryMap({
             const [color, opacity] = style.split('|');
             const k = Number(opacity) / 0.5;
             const hasRoutes = layers.online.some((g) => g.color === color);
-            if (hasRoutes) return <Path key={style} d={d} fill={color} fillOpacity={Number(opacity) * 0.35} />;
+            if (hasRoutes) return null; // the real route is drawn instead
             return (
               <G key={style}>
                 <Path d={d} fill={color} fillOpacity={Number(opacity) * 0.8} />
@@ -451,9 +451,6 @@ export function TerritoryMap({
           })}
 
           {/* Your territory: filled loops with a glowing outline along the route you took. */}
-          {!hideTerritory && layers.cells.freshPath ? (
-            <Path d={layers.cells.freshPath} fill={own} fillOpacity={0.1} />
-          ) : null}
           {!hideTerritory && layers.loopFill ? (
             <Path d={layers.loopFill} fill={own} fillOpacity={0.26} />
           ) : null}

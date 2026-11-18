@@ -282,3 +282,74 @@ export function siteSeries(
 
   return series;
 }
+
+/* -------------------------------------------------------------------------- */
+/*  BMI and body fat                                                          */
+/* -------------------------------------------------------------------------- */
+
+export type BmiCategory = 'Underweight' | 'Healthy' | 'Overweight' | 'Obese';
+
+/** Body mass index from kg and cm. Null when the inputs are out of range. */
+export function calcBmi(weightKg: number, heightCm: number): number | null {
+  if (!(weightKg >= 25 && weightKg <= 300) || !(heightCm >= 100 && heightCm <= 250)) {
+    return null;
+  }
+  const m = heightCm / 100;
+  return weightKg / (m * m);
+}
+
+/** Standard WHO adult ranges. */
+export function bmiCategory(bmi: number): BmiCategory {
+  if (bmi < 18.5) return 'Underweight';
+  if (bmi < 25) return 'Healthy';
+  if (bmi < 30) return 'Overweight';
+  return 'Obese';
+}
+
+export type BodyFatInput = {
+  sex: Sex;
+  heightCm: number;
+  neckCm: number;
+  waistCm: number;
+  /** Required for women only. */
+  hipsCm?: number;
+};
+
+/**
+ * Body fat % from tape measurements (US Navy method, metric). It is an
+ * estimate, typically within a few points. Null when inputs are missing or
+ * give an impossible result.
+ */
+export function navyBodyFat(input: BodyFatInput): number | null {
+  const { sex, heightCm, neckCm, waistCm, hipsCm } = input;
+
+  if (!(heightCm >= 100 && heightCm <= 250)) return null;
+  if (!(neckCm > 0) || !(waistCm > 0)) return null;
+
+  let pct: number;
+
+  if (sex === 'male') {
+    const diff = waistCm - neckCm;
+    if (diff <= 0) return null;
+    pct =
+      495 / (1.0324 - 0.19077 * Math.log10(diff) + 0.15456 * Math.log10(heightCm)) - 450;
+  } else {
+    if (!hipsCm || !(hipsCm > 0)) return null;
+    const sum = waistCm + hipsCm - neckCm;
+    if (sum <= 0) return null;
+    pct =
+      495 / (1.29579 - 0.35004 * Math.log10(sum) + 0.221 * Math.log10(heightCm)) - 450;
+  }
+
+  if (!Number.isFinite(pct) || pct < 2 || pct > 60) return null;
+  return pct;
+}
+
+/** Commonly used (ACE) body fat ranges. */
+export function bodyFatCategory(pct: number, sex: Sex): string {
+  const bands: [number, string][] =
+    sex === 'male'
+      ? [[6, 'Essential'], [14, 'Athletic'], [18, 'Fit'], [25, 'Average'], [Infinity, 'Above average']]
+      : [[14, 'Essential'], [21, 'Athletic'], [25, 'Fit'], [32, 'Average'], [Infinity, 'Above average']];
+  return bands.find(([max]) => pct < max)![1];
+}
