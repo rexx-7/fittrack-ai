@@ -27,11 +27,23 @@ jobs:
       - name: Generate iOS folder
         env:
           CI: '1'
-        run: npx expo prebuild --platform ios --no-install
+        # --clean regenerates ios/ so the workspace/scheme match the
+        # current "name" in app.json
+        run: npx expo prebuild --platform ios --no-install --clean
 
       - name: Install CocoaPods
         working-directory: ios
         run: pod install
+
+      - name: Detect workspace and scheme
+        working-directory: ios
+        run: |
+          ls
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          echo "WORKSPACE=$WORKSPACE" >> $GITHUB_ENV
+          echo "SCHEME=${WORKSPACE%.xcworkspace}" >> $GITHUB_ENV
+          echo "Using workspace: $WORKSPACE"
+          xcodebuild -list -workspace "$WORKSPACE"
 
       - name: Build Unsigned iOS Archive
         working-directory: ios
@@ -39,33 +51,31 @@ jobs:
           set -o pipefail
           mkdir -p build
 
-          # The full log goes to a file (uploaded below). The console only
-          # shows the last 150 lines, so GitHub no longer truncates the step
-          # and the real error is visible.
-          xcodebuild -workspace fittrackai.xcworkspace \
-                     -scheme fittrackai \
+          # Full log goes to a file (uploaded below). The console only
+          # shows the last 150 lines.
+          xcodebuild -workspace "$WORKSPACE" \
+                     -scheme "$SCHEME" \
                      -sdk iphoneos \
                      -destination 'generic/platform=iOS' \
                      -configuration Release \
-                     CODE_SIGN_STYLE=Manual \
                      CODE_SIGN_IDENTITY="" \
-                     PROVISIONING_PROFILE="" \
                      CODE_SIGNING_REQUIRED=NO \
                      CODE_SIGNING_ALLOWED=NO \
-                     archive -archivePath build/FitTrackAI.xcarchive \
+                     DEVELOPMENT_TEAM="" \
+                     archive -archivePath build/App.xcarchive \
             2>&1 | tee build/xcodebuild.log | tail -n 150
 
       - name: Show build errors
         if: failure()
         run: |
           echo "---- errors found in the build log ----"
-          grep -n "error:" ios/build/xcodebuild.log | head -n 40 || echo "No 'error:' lines found - see the uploaded log."
+          grep -nE "error:|\*\* ARCHIVE FAILED|fatal error|Undefined symbols" ios/build/xcodebuild.log | head -n 40 || echo "No error lines found - see the uploaded log."
 
       - name: Package Unsigned IPA
         working-directory: ios/build
         run: |
           mkdir -p Payload
-          cp -R FitTrackAI.xcarchive/Products/Applications/*.app Payload/
+          cp -R App.xcarchive/Products/Applications/*.app Payload/
           zip -qry FitTrackAI.ipa Payload
 
       - name: Upload Unsigned IPA Artifact
