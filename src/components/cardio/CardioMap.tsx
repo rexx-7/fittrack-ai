@@ -602,6 +602,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
         bare
         hideControls
         hideTerritory={drawing}
+        fillRoute
         bottomInset={tabSpace + panelHeight + 6}
         onTap={onTap}
         myColor={player ? player.color : undefined}
