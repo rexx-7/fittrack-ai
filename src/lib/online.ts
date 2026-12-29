@@ -13,14 +13,44 @@ import { CellInfo, RouteInput, XY, buildTerritory, cellAreaM2, cellCenter, cellK
  * and run supabase/territory.sql once in the Supabase SQL editor.
  * Without these the Cardio map still works, in solo mode.
  */
-const URL_BASE = (process.env.EXPO_PUBLIC_SUPABASE_URL || LOCAL_CONFIG.supabaseUrl).trim().replace(/\/$/, '');
-const ANON = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || LOCAL_CONFIG.supabaseAnonKey).trim();
+export const URL_BASE = (process.env.EXPO_PUBLIC_SUPABASE_URL || LOCAL_CONFIG.supabaseUrl).trim().replace(/\/$/, '');
+export const ANON = (process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY || LOCAL_CONFIG.supabaseAnonKey).trim();
 
 export const ONLINE_CONFIGURED = URL_BASE.length > 0 && ANON.length > 0;
 
-export const PLAYER_COLORS = [
-  '#F87171', '#FB923C', '#FBBF24', '#34D399', '#22D3EE', '#60A5FA', '#A78BFA', '#F472B6',
-];
+function hslToHex(h: number, s: number, l: number): string {
+  const a = s * Math.min(l, 1 - l);
+  const channel = (n: number) => {
+    const k = (n + h / 30) % 12;
+    const v = l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1));
+    return Math.round(v * 255).toString(16).padStart(2, '0');
+  };
+  return `#${channel(0)}${channel(8)}${channel(4)}`.toUpperCase();
+}
+
+/** 72 colours: 24 hues at three lightness levels. */
+export const PLAYER_COLORS = [0.66, 0.54, 0.76].flatMap((l) =>
+  Array.from({ length: 24 }, (_, i) => hslToHex(i * 15, 0.85, l)),
+);
+
+/** A random colour no other player has, falling back to any colour. */
+async function pickColor(): Promise<string> {
+  let taken = new Set<string>();
+  if (ONLINE_CONFIGURED) {
+    try {
+      const res = await fetch(`${URL_BASE}/rest/v1/players?select=color&limit=5000`, { headers: headers() });
+      if (res.ok) {
+        const rows = (await res.json()) as { color: string }[];
+        taken = new Set(rows.map((r) => String(r.color).toUpperCase()));
+      }
+    } catch {
+      // joining still works without the list
+    }
+  }
+  const free = PLAYER_COLORS.filter((c) => !taken.has(c));
+  const pool = free.length ? free : PLAYER_COLORS;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
 
 export type Player = { id: string; name: string; color: string };
 
@@ -94,11 +124,11 @@ function newPlayerId(): string {
 }
 
 /** Creates or updates this phone's player and registers it online. */
-export async function savePlayer(name: string, color: string, existing: Player | null): Promise<Player> {
+export async function savePlayer(name: string, existing: Player | null): Promise<Player> {
   const player: Player = {
     id: existing?.id ?? newPlayerId(),
     name: name.trim().slice(0, 20) || 'Runner',
-    color,
+    color: existing?.color ?? (await pickColor()),
   };
   if (ONLINE_CONFIGURED) {
     await rpc('upsert_player', { p_id: player.id, p_name: player.name, p_color: player.color });

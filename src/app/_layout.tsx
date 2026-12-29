@@ -23,7 +23,10 @@ function TabLayout() {
 
       <Tabs
         // Custom Liquid Glass bar: draggable lens, bar swells while touched.
-        tabBar={(props) => <GlassTabBar {...props} />}
+        // Social has its own capsule, so the fitness one is hidden there.
+        tabBar={(props) =>
+          props.state.routes[props.state.index].name === 'social' ? null : <GlassTabBar {...props} />
+        }
         screenOptions={{
           headerShown: false,
 
@@ -51,6 +54,7 @@ function TabLayout() {
         <Tabs.Screen name="backup" options={{ title: 'Backup', href: null }} />
         <Tabs.Screen name="import-export" options={{ title: 'Import & export', href: null }} />
         <Tabs.Screen name="explore" options={{ href: null }} />
+        <Tabs.Screen name="social" options={{ title: 'Social', href: null }} />
       </Tabs>
 
       {/* Top-right profile avatar, on every page */}

@@ -12,7 +12,6 @@ import {
   LeaderRow,
   ONLINE_CONFIGURED,
   OnlineCell,
-  PLAYER_COLORS,
   Player,
   claimCells,
   fetchCells,
@@ -145,7 +144,6 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
   const waypointsRef = useRef<LatLng[]>([]);
 
   const [joinName, setJoinName] = useState('');
-  const [joinColor, setJoinColor] = useState(PLAYER_COLORS[3]);
   const [joinBusy, setJoinBusy] = useState(false);
   const [joinError, setJoinError] = useState('');
 
@@ -289,7 +287,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
     setJoinBusy(true);
     setJoinError('');
     try {
-      const p = await savePlayer(joinName, joinColor, player);
+      const p = await savePlayer(joinName, player);
       setPlayer(p);
       // Put the ground you already hold on the shared map.
       await claimCells(p, territory.cells.values());
@@ -637,7 +635,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
       </View>
 
       {/* Right-hand controls, below the profile button. */}
-      <View style={[styles.side, { top: topInset + 62 }]} pointerEvents="box-none">
+      <View style={[styles.side, { top: topInset + 118 }]} pointerEvents="box-none">
         <RoundButton label="◎" a11y="Centre on me" onPress={() => here && focusHere(here)} />
         <RoundButton label="+" a11y="Zoom in" onPress={() => zoomBy(1)} />
         <RoundButton label="−" a11y="Zoom out" onPress={() => zoomBy(-1)} />
@@ -808,7 +806,7 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
       ) : sheet === 'join' ? (
         <Sheet title="Join the map" bottom={tabSpace} maxHeight={maxSheet} onClose={() => { setSheet(null); setMode('solo'); }}>
           <Text style={styles.muted}>
-            Pick a name and colour. Other players see your territory in this colour, and you can take
+            Pick a name. You get your own colour that other players see, and you can take
             theirs by running through it.
           </Text>
           <TextInput
@@ -819,17 +817,6 @@ export function CardioMap({ session, activity, topInset, tabSpace, panelHeight, 
             style={styles.input}
             maxLength={20}
           />
-          <View style={styles.swatches}>
-            {PLAYER_COLORS.map((c) => (
-              <Pressable
-                key={c}
-                onPress={() => setJoinColor(c)}
-                accessibilityRole="button"
-                accessibilityLabel={`Colour ${c}`}
-                style={[styles.swatch, { backgroundColor: c }, joinColor === c && styles.swatchOn]}
-              />
-            ))}
-          </View>
           {joinError ? <Text style={styles.error}>{joinError}</Text> : null}
           <Pressable onPress={join} disabled={joinBusy} style={[styles.primaryWide, joinBusy && styles.dim]}>
             <Text style={styles.primaryText}>{joinBusy ? 'Joining…' : 'Join'}</Text>

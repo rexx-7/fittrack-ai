@@ -54,9 +54,11 @@ const LENS_INSET = 2;
 const ACTIVE = '#FFFFFF';
 const INACTIVE = 'rgba(255,255,255,0.6)';
 
-type IconName = 'home' | 'workout' | 'cardio' | 'nutrition' | 'progress' | 'profile';
+type IconName = 'home' | 'workout' | 'cardio' | 'nutrition' | 'progress' | 'profile' | 'search' | 'post' | 'ranking' | 'messages';
 
-const TABS: { name: string; icon: IconName; fallback: string }[] = [
+type TabItem = { name: string; icon: IconName; fallback: string };
+
+const TABS: TabItem[] = [
   { name: 'index', icon: 'home', fallback: 'Home' },
   { name: 'workout', icon: 'workout', fallback: 'Workout' },
   { name: 'cardio', icon: 'cardio', fallback: 'Cardio' },
@@ -160,6 +162,31 @@ const TabIcon = memo(function TabIcon({
         </>
       )}
 
+      {name === 'search' && (
+        <>
+          <Circle cx="10.5" cy="10.5" r="6.5" {...line} strokeWidth={filled ? 2.8 : 1.9} />
+          <Path d="M15.5 15.5 20.5 20.5" {...line} strokeWidth={filled ? 2.8 : 1.9} />
+        </>
+      )}
+
+      {name === 'post' && (
+        <>
+          <Rect x="3.5" y="3.5" width="17" height="17" rx="5" {...shape} />
+          <Path d="M12 8v8M8 12h8" {...line} stroke={filled ? '#1B1E2A' : color} />
+        </>
+      )}
+
+      {name === 'ranking' && (
+        <>
+          <Path d="M7 4h10v5a5 5 0 0 1-10 0z" {...shape} />
+          <Path d="M7 6H4c0 3 1.5 4 3.5 4M17 6h3c0 3-1.5 4-3.5 4M12 14v4M8 20h8" {...line} />
+        </>
+      )}
+
+      {name === 'messages' && (
+        <Path d="M4 5h16v11H11l-5 4v-4H4z" {...shape} />
+      )}
+
       {name === 'profile' && (
         <>
           <Circle cx="12" cy="8" r="4" {...shape} />
@@ -176,7 +203,7 @@ const TabIcon = memo(function TabIcon({
 
 // Props come from React Navigation's bottom-tabs; typed loosely because that
 // package isn't a direct dependency of this project.
-export function GlassTabBar({ state, descriptors, navigation }: any) {
+export function GlassTabBar({ state, descriptors, navigation, tabs = TABS }: any) {
   const insets = useSafeAreaInsets();
   const { theme } = useGlassTheme(); // also re-renders the bar on theme change
 
@@ -199,11 +226,11 @@ export function GlassTabBar({ state, descriptors, navigation }: any) {
   // Only the real tabs; hidden routes (history, etc.) never appear.
   const visible = useMemo(
     () =>
-      TABS.map((t) => {
+      (tabs as TabItem[]).map((t) => {
         const route = state.routes.find((r: any) => r.name === t.name);
         return route ? { ...t, route } : null;
-      }).filter(Boolean) as ((typeof TABS)[number] & { route: any })[],
-    [state.routes],
+      }).filter(Boolean) as (TabItem & { route: any })[],
+    [state.routes, tabs],
   );
 
   const count = visible.length;

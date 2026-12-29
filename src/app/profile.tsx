@@ -603,6 +603,7 @@ function ProfileScreen() {
           { emoji: '📏', title: 'Body measurements', sub: 'Track chest, arms, waist and more', route: ROUTES.measurements },
           { emoji: '📸', title: 'Progress photos', sub: 'Private before and after photos', route: ROUTES.photos },
           { emoji: '📥', title: 'Import & export workouts', sub: 'Strong, Hevy and FitNotes CSV in, CSV out', route: ROUTES.importExport },
+          { emoji: '👥', title: 'Social', sub: 'Feed, friends, messages and PR ranking', route: '/social' as typeof ROUTES.backup },
           { emoji: '💾', title: 'Backup & restore', sub: 'Keep your data safe when switching phones', route: ROUTES.backup },
         ].map((item, index) => (
           <TouchableOpacity
